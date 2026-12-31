@@ -1,0 +1,116 @@
+<Window x:Class="GlassDock.UI.Dialogs.ItemEditDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="编辑快捷项目"
+        Width="540"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        Background="#141923">
+    <StackPanel Margin="20">
+        <TextBlock x:Name="HeaderTitle" Text="配置工具栏快捷项目" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,14"/>
+
+        <!-- Target Path -->
+        <TextBlock Text="目标路径（应用 / 工具 / 文件 / 文件夹）" Foreground="#9BA6BE" FontSize="12" Margin="0,0,0,4"/>
+        <Grid Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="TargetPathBox" Grid.Column="0" TextChanged="TargetPathBox_TextChanged"/>
+            <Button Content="选文件/应用" Grid.Column="1" Style="{StaticResource FlatButtonStyle}" Margin="6,0,0,0" Click="BrowseFile_Click"/>
+            <Button Content="选文件夹" Grid.Column="2" Style="{StaticResource FlatButtonStyle}" Margin="6,0,0,0" Click="BrowseFolder_Click"/>
+        </Grid>
+
+        <!-- Display Name & Kind -->
+        <Grid Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="2*"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+                <TextBlock Text="显示名称" Foreground="#9BA6BE" FontSize="12" Margin="0,0,0,4"/>
+                <TextBox x:Name="NameBox"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+                <TextBlock Text="项目类型" Foreground="#9BA6BE" FontSize="12" Margin="0,0,0,4"/>
+                <ComboBox x:Name="KindCombo">
+                    <ComboBoxItem Content="应用程序" Tag="Application"/>
+                    <ComboBoxItem Content="文件夹" Tag="Folder"/>
+                    <ComboBoxItem Content="文件" Tag="File"/>
+                    <ComboBoxItem Content="常用工具" Tag="Tool"/>
+                </ComboBox>
+            </StackPanel>
+        </Grid>
+
+        <!-- Arguments & Working Dir -->
+        <Grid Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+                <TextBlock Text="启动参数（可选）" Foreground="#9BA6BE" FontSize="12" Margin="0,0,0,4"/>
+                <TextBox x:Name="ArgsBox"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+                <TextBlock Text="工作目录（可选）" Foreground="#9BA6BE" FontSize="12" Margin="0,0,0,4"/>
+                <TextBox x:Name="WorkDirBox"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- Custom Icon (shown for DockItem) -->
+        <StackPanel x:Name="CustomIconPanel" Margin="0,0,0,10">
+            <TextBlock Text="自定义图标路径（可选，支持 .ico / .png / .exe）" Foreground="#9BA6BE" FontSize="12" Margin="0,0,0,4"/>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="CustomIconBox" Grid.Column="0"/>
+                <Button Content="浏览图标" Grid.Column="1" Style="{StaticResource FlatButtonStyle}" Margin="6,0,0,0" Click="BrowseIcon_Click"/>
+            </Grid>
+        </StackPanel>
+
+        <!-- Profile Launch Ordering & Floating Priority (shown only for ProfileLaunchItem) -->
+        <Border x:Name="ProfileOptionsCard"
+                Style="{StaticResource SettingsCardStyle}"
+                Margin="0,4,0,12"
+                Visibility="Collapsed">
+            <StackPanel>
+                <TextBlock Text="方案有序启动与悬浮层级设置" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,10"/>
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="启动顺序 (1最先)" Foreground="#9BA6BE" FontSize="11.5" Margin="0,0,0,4"/>
+                        <TextBox x:Name="LaunchOrderBox" Text="1"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="悬浮优先级 (1最顶层)" Foreground="#9BA6BE" FontSize="11.5" Margin="0,0,0,4"/>
+                        <TextBox x:Name="FloatingPriorityBox" Text="1"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="4">
+                        <TextBlock Text="启动后延迟 (ms)" Foreground="#9BA6BE" FontSize="11.5" Margin="0,0,0,4"/>
+                        <TextBox x:Name="DelayMsBox" Text="350"/>
+                    </StackPanel>
+                </Grid>
+                <CheckBox x:Name="PinTopMostCheck" Content="启动后尝试保持窗口置顶悬浮 (HWND_TOPMOST)"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Footer Buttons -->
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
+            <Button Content="取消" Style="{StaticResource FlatButtonStyle}" Width="84" Margin="0,0,10,0" Click="Cancel_Click"/>
+            <Button Content="保存" Style="{StaticResource AccentButtonStyle}" Width="96" Click="Save_Click"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

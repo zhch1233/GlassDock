@@ -1,0 +1,104 @@
+<Window x:Class="GlassDock.UI.DockWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        ResizeMode="NoResize"
+        SizeToContent="WidthAndHeight"
+        AllowDrop="True"
+        PreviewDragOver="Window_PreviewDragOver"
+        Drop="Window_Drop"
+        MouseEnter="Window_MouseEnter"
+        MouseLeave="Window_MouseLeave">
+    <Grid x:Name="RootHost" Margin="16" RenderTransformOrigin="0.5,0.5">
+        <Grid.RenderTransform>
+            <TranslateTransform x:Name="SlideTransform" X="0" Y="0"/>
+        </Grid.RenderTransform>
+
+        <!-- macOS-style Translucent Flat Border Capsule -->
+        <Border x:Name="GlassCapsule"
+                CornerRadius="18"
+                BorderThickness="1"
+                Padding="10,8"
+                SnapsToDevicePixels="True">
+            <Border.Effect>
+                <DropShadowEffect Color="#000000"
+                                  BlurRadius="22"
+                                  ShadowDepth="4"
+                                  Opacity="0.42"
+                                  Direction="270"/>
+            </Border.Effect>
+
+            <Grid>
+                <!-- Subtle 1px inner specular highlight border -->
+                <Border x:Name="InnerHighlightBorder"
+                        Margin="-9,-7"
+                        CornerRadius="17"
+                        BorderThickness="0.75"
+                        IsHitTestVisible="False"/>
+
+                <ScrollViewer x:Name="DockScrollViewer"
+                              HorizontalScrollBarVisibility="Hidden"
+                              VerticalScrollBarVisibility="Hidden"
+                              PreviewMouseWheel="DockScrollViewer_PreviewMouseWheel">
+                    <StackPanel x:Name="MainDockPanel"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                HorizontalAlignment="Center">
+                        <!-- Pinned Items -->
+                        <StackPanel x:Name="PinnedItemsPanel"
+                                    Orientation="Horizontal"
+                                    VerticalAlignment="Center"
+                                    HorizontalAlignment="Center"/>
+
+                        <!-- Divider before Frequent Items -->
+                        <Border x:Name="FrequentDivider"
+                                Width="1"
+                                Height="28"
+                                Margin="8,4"
+                                CornerRadius="1"
+                                Visibility="Collapsed"/>
+
+                        <!-- Frequent Items (auto-read) -->
+                        <StackPanel x:Name="FrequentItemsPanel"
+                                    Orientation="Horizontal"
+                                    VerticalAlignment="Center"
+                                    HorizontalAlignment="Center"
+                                    Visibility="Collapsed"/>
+
+                        <!-- Divider before Launch Profiles -->
+                        <Border x:Name="ProfilesDivider"
+                                Width="1"
+                                Height="28"
+                                Margin="8,4"
+                                CornerRadius="1"
+                                Visibility="Collapsed"/>
+
+                        <!-- Saved Launch Profiles -->
+                        <StackPanel x:Name="ProfilesPanel"
+                                    Orientation="Horizontal"
+                                    VerticalAlignment="Center"
+                                    HorizontalAlignment="Center"
+                                    Visibility="Collapsed"/>
+
+                        <!-- Divider before Quick Controls -->
+                        <Border x:Name="ControlsDivider"
+                                Width="1"
+                                Height="28"
+                                Margin="8,4"
+                                CornerRadius="1"/>
+
+                        <!-- Quick Controls (Game Mode + Settings) -->
+                        <StackPanel x:Name="ControlsPanel"
+                                    Orientation="Horizontal"
+                                    VerticalAlignment="Center"
+                                    HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

@@ -1,0 +1,219 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using GlassDock.Models;
+using GlassDock.Native;
+
+namespace GlassDock.Services;
+
+/// <summary>
+/// Manages Windows global keyboard and mouse triggers for active dock summoning.
+/// Automatically unhooks all listeners in Game Mode so games incur zero overhead.
+/// </summary>
+public sealed class GlobalTriggerService : IDisposable
+{
+    private readonly TriggerEvaluator _evaluator = new();
+    private readonly Win32Interop.LowLevelProc _keyboardProc;
+    private readonly Win32Interop.LowLevelProc _mouseProc;
+
+    private IntPtr _keyboardHookHandle = IntPtr.Zero;
+    private IntPtr _mouseHookHandle = IntPtr.Zero;
+    private bool _disposed;
+    private bool _suspendedForCapture;
+
+    public event Action? TriggerActivated;
+
+    public GlobalTriggerService()
+    {
+        _keyboardProc = KeyboardHookCallback;
+        _mouseProc = MouseHookCallback;
+    }
+
+    public bool IsKeyboardHookActive => _keyboardHookHandle != IntPtr.Zero;
+    public bool IsMouseHookActive => _mouseHookHandle != IntPtr.Zero;
+
+    public void SuspendForCapture(bool suspend)
+    {
+        _suspendedForCapture = suspend;
+        _evaluator.Reset();
+    }
+
+    public void ApplySettings(AppSettings settings)
+    {
+        _evaluator.UpdateConfig(settings.Trigger);
+
+        bool shouldListen =
+            settings.Mode == AppMode.Work &&
+            (settings.SummonMode == SummonMode.ActiveTrigger || settings.SummonMode == SummonMode.Both);
+
+        _evaluator.IsEnabled = shouldListen;
+
+        if (!shouldListen)
+        {
+            UninstallAllHooks();
+            return;
+        }
+
+        bool needKeyboard = settings.Trigger.TriggerType != ActiveTriggerType.MouseMultiClick;
+        bool needMouse = settings.Trigger.TriggerType == ActiveTriggerType.MouseMultiClick;
+
+        if (needKeyboard)
+            EnsureKeyboardHook();
+        else
+            UninstallKeyboardHook();
+
+        if (needMouse)
+            EnsureMouseHook();
+        else
+            UninstallMouseHook();
+    }
+
+    private void EnsureKeyboardHook()
+    {
+        if (_keyboardHookHandle != IntPtr.Zero) return;
+
+        using var curProcess = Process.GetCurrentProcess();
+        using var curModule = curProcess.MainModule;
+        IntPtr moduleHandle = Win32Interop.GetModuleHandle(curModule?.ModuleName);
+        _keyboardHookHandle = Win32Interop.SetWindowsHookEx(
+            Win32Interop.WH_KEYBOARD_LL,
+            _keyboardProc,
+            moduleHandle,
+            0);
+    }
+
+    private void EnsureMouseHook()
+    {
+        if (_mouseHookHandle != IntPtr.Zero) return;
+
+        using var curProcess = Process.GetCurrentProcess();
+        using var curModule = curProcess.MainModule;
+        IntPtr moduleHandle = Win32Interop.GetModuleHandle(curModule?.ModuleName);
+        _mouseHookHandle = Win32Interop.SetWindowsHookEx(
+            Win32Interop.WH_MOUSE_LL,
+            _mouseProc,
+            moduleHandle,
+            0);
+    }
+
+    private void UninstallKeyboardHook()
+    {
+        if (_keyboardHookHandle != IntPtr.Zero)
+        {
+            Win32Interop.UnhookWindowsHookEx(_keyboardHookHandle);
+            _keyboardHookHandle = IntPtr.Zero;
+        }
+    }
+
+    private void UninstallMouseHook()
+    {
+        if (_mouseHookHandle != IntPtr.Zero)
+        {
+            Win32Interop.UnhookWindowsHookEx(_mouseHookHandle);
+            _mouseHookHandle = IntPtr.Zero;
+        }
+    }
+
+    private void UninstallAllHooks()
+    {
+        UninstallKeyboardHook();
+        UninstallMouseHook();
+        _evaluator.Reset();
+    }
+
+    private IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
+    {
+        try
+        {
+            if (nCode >= 0 && !_suspendedForCapture && _evaluator.IsEnabled)
+            {
+                int msg = wParam.ToInt32();
+                bool isDown = msg is Win32Interop.WM_KEYDOWN or Win32Interop.WM_SYSKEYDOWN;
+                bool isUp = msg is Win32Interop.WM_KEYUP or Win32Interop.WM_SYSKEYUP;
+
+                if (isDown || isUp)
+                {
+                    var info = Marshal.PtrToStructure<Win32Interop.KBDLLHOOKSTRUCT>(lParam);
+                    int vk = unchecked((int)info.vkCode);
+
+                    bool ctrlDown = IsKeyDown(0x11) || IsKeyDown(0xA2) || IsKeyDown(0xA3);
+                    bool altDown = IsKeyDown(0x12) || IsKeyDown(0xA4) || IsKeyDown(0xA5);
+                    bool shiftDown = IsKeyDown(0x10) || IsKeyDown(0xA0) || IsKeyDown(0xA1);
+                    bool winDown = IsKeyDown(0x5B) || IsKeyDown(0x5C);
+
+                    // Exclude the pressed key itself from modifier checks if it is a modifier key
+                    if (vk is 0x11 or 0xA2 or 0xA3) ctrlDown = false;
+                    if (vk is 0x12 or 0xA4 or 0xA5) altDown = false;
+                    if (vk is 0x10 or 0xA0 or 0xA1) shiftDown = false;
+                    if (vk is 0x5B or 0x5C) winDown = false;
+
+                    long nowMs = Environment.TickCount64;
+                    if (_evaluator.ProcessKeyEvent(vk, isDown, ctrlDown, altDown, shiftDown, winDown, nowMs))
+                    {
+                        TriggerActivated?.Invoke();
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Never let managed exceptions escape a native Win32 hook callback.
+        }
+
+        return Win32Interop.CallNextHookEx(_keyboardHookHandle, nCode, wParam, lParam);
+    }
+
+    private IntPtr MouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
+    {
+        try
+        {
+            if (nCode >= 0 && !_suspendedForCapture && _evaluator.IsEnabled)
+            {
+                int msg = wParam.ToInt32();
+                MouseTriggerButton? button = msg switch
+                {
+                    Win32Interop.WM_LBUTTONDOWN => MouseTriggerButton.Left,
+                    Win32Interop.WM_RBUTTONDOWN => MouseTriggerButton.Right,
+                    Win32Interop.WM_MBUTTONDOWN => MouseTriggerButton.Middle,
+                    Win32Interop.WM_XBUTTONDOWN => ParseXButton(lParam),
+                    _ => null
+                };
+
+                if (button.HasValue)
+                {
+                    long nowMs = Environment.TickCount64;
+                    if (_evaluator.ProcessMouseDown(button.Value, nowMs))
+                    {
+                        TriggerActivated?.Invoke();
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Never let managed exceptions escape a native Win32 hook callback.
+        }
+
+        return Win32Interop.CallNextHookEx(_mouseHookHandle, nCode, wParam, lParam);
+    }
+
+    private static MouseTriggerButton? ParseXButton(IntPtr lParam)
+    {
+        var info = Marshal.PtrToStructure<Win32Interop.MSLLHOOKSTRUCT>(lParam);
+        uint xButton = (info.mouseData >> 16) & 0xFFFF;
+        return xButton switch
+        {
+            1 => MouseTriggerButton.XButton1,
+            2 => MouseTriggerButton.XButton2,
+            _ => null
+        };
+    }
+
+    private static bool IsKeyDown(int vk) => (Win32Interop.GetAsyncKeyState(vk) & 0x8000) != 0;
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        UninstallAllHooks();
+    }
+}

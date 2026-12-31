@@ -1,0 +1,338 @@
+namespace GlassDock.Models;
+
+public sealed class AppSettings
+{
+    public int SchemaVersion { get; set; } = 2;
+
+    // Primary Position & Screen (kept synced with primary dock for simple single-dock usage)
+    public DockPosition Position { get; set; } = DockPosition.Bottom;
+    public int MonitorIndex { get; set; } = 0;
+    public int EdgeOffsetPx { get; set; } = 10;
+
+    // Adaptive & Multi-Dock Configuration
+    /// <summary>
+    /// When enabled with edge hover (or active trigger), the dock dynamically spawns at whichever
+    /// screen edge (Top/Bottom/Left/Right) and monitor the cursor approaches, aligned near the cursor!
+    /// </summary>
+    public bool EnableAdaptiveEdgeSummon { get; set; } = false;
+
+    /// <summary>
+    /// When adaptive spawn is active, align the dock along the edge near the cursor's coordinate
+    /// (clamped within monitor bounds) instead of always centering on the edge.
+    /// </summary>
+    public bool AdaptiveFollowCursorPosition { get; set; } = true;
+
+    /// <summary>
+    /// Enables multiple simultaneous configurable docks across different screen edges/monitors.
+    /// </summary>
+    public bool EnableMultiDock { get; set; } = false;
+
+    /// <summary>
+    /// Configured dock instances used when EnableMultiDock is true (or synchronized with primary dock).
+    /// </summary>
+    public List<DockInstanceConfig> Docks { get; set; } = [];
+
+    // Appearance (macOS-style transparent flat border)
+    public double IconSize { get; set; } = 44;
+    public double DockScale { get; set; } = 1.0;
+    public double Opacity { get; set; } = 0.88;
+    public double GlassFillOpacity { get; set; } = 0.62;
+    public double BorderOpacity { get; set; } = 0.34;
+    public double CornerRadius { get; set; } = 18;
+    public GlassTheme Theme { get; set; } = GlassTheme.DarkGlass;
+    public bool ShowLabels { get; set; } = false;
+    public bool EnableHoverZoom { get; set; } = true;
+
+    // Mode & Work Mode Behavior
+    public AppMode Mode { get; set; } = AppMode.Work;
+
+    /// <summary>
+    /// In Work Mode: allows the dock to float topmost above non-fullscreen apps AND borderless fullscreen apps.
+    /// Exclusive D3D fullscreen is always respected so it won't disrupt exclusive fullscreen apps.
+    /// </summary>
+    public bool AllowFloatAboveNonFullscreen { get; set; } = true;
+
+    /// <summary>
+    /// In Work Mode: specifically allow floating over borderless fullscreen windows when AllowFloatAboveNonFullscreen is enabled.
+    /// </summary>
+    public bool AllowFloatAboveBorderlessFullscreen { get; set; } = true;
+
+    public SummonMode SummonMode { get; set; } = SummonMode.Both;
+    public TriggerConfig Trigger { get; set; } = new();
+
+    // Edge hover behavior
+    public int EdgeTriggerThicknessPx { get; set; } = 6;
+    public int EdgeHoverDelayMs { get; set; } = 120;
+    public int AutoHideDelayMs { get; set; } = 650;
+
+    // System integration
+    public bool AutoStartWithWindows { get; set; } = false;
+    public bool StartMinimizedToTray { get; set; } = false;
+
+    // Auto-read frequent items
+    public bool EnableFrequentItems { get; set; } = true;
+    public int FrequentMaxCount { get; set; } = 5;
+    public bool FrequentIncludeApps { get; set; } = true;
+    public bool FrequentIncludeFolders { get; set; } = true;
+    public bool FrequentIncludeFiles { get; set; } = true;
+
+    // Shared global shortcuts & launch profiles
+    public List<DockItem> PinnedItems { get; set; } = [];
+    public List<LaunchProfile> LaunchProfiles { get; set; } = [];
+
+    /// <summary>
+    /// Returns the effective active dock instances based on EnableMultiDock.
+    /// </summary>
+    public List<DockInstanceConfig> GetEffectiveDocks()
+    {
+        if (EnableMultiDock && Docks.Any(d => d.IsEnabled))
+        {
+            return Docks.Where(d => d.IsEnabled).ToList();
+        }
+
+        // Single-dock mode uses the primary Position/MonitorIndex/EdgeOffsetPx and shared global items.
+        return
+        [
+            new DockInstanceConfig
+            {
+                Id = "primary",
+                Name = "主工具栏",
+                IsEnabled = true,
+                Position = Position,
+                MonitorIndex = MonitorIndex,
+                EdgeOffsetPx = EdgeOffsetPx,
+                EdgeAlignmentRatio = 0.5,
+                ContentMode = DockContentMode.SharedGlobal,
+                ShowFrequentItems = EnableFrequentItems,
+                ShowLaunchProfiles = true
+            }
+        ];
+    }
+
+    public List<DockItem> ResolveItemsForDock(DockInstanceConfig dock)
+    {
+        if (dock.ContentMode == DockContentMode.Custom)
+        {
+            return dock.CustomItems.OrderBy(i => i.Order).ToList();
+        }
+        return PinnedItems.OrderBy(i => i.Order).ToList();
+    }
+
+    public void Normalize()
+    {
+        IconSize = Math.Clamp(IconSize, 28, 84);
+        DockScale = Math.Clamp(DockScale, 0.7, 1.6);
+        Opacity = Math.Clamp(Opacity, 0.20, 1.0);
+        GlassFillOpacity = Math.Clamp(GlassFillOpacity, 0.12, 0.95);
+        BorderOpacity = Math.Clamp(BorderOpacity, 0.05, 0.90);
+        CornerRadius = Math.Clamp(CornerRadius, 4, 32);
+        EdgeOffsetPx = Math.Clamp(EdgeOffsetPx, 0, 48);
+        EdgeTriggerThicknessPx = Math.Clamp(EdgeTriggerThicknessPx, 2, 24);
+        EdgeHoverDelayMs = Math.Clamp(EdgeHoverDelayMs, 0, 1500);
+        AutoHideDelayMs = Math.Clamp(AutoHideDelayMs, 150, 5000);
+        FrequentMaxCount = Math.Clamp(FrequentMaxCount, 1, 16);
+        MonitorIndex = Math.Max(0, MonitorIndex);
+
+        Trigger ??= new TriggerConfig();
+        Trigger.Normalize();
+
+        PinnedItems ??= [];
+        for (int i = 0; i < PinnedItems.Count; i++)
+        {
+            PinnedItems[i].Order = i;
+            if (string.IsNullOrWhiteSpace(PinnedItems[i].Id))
+                PinnedItems[i].Id = Guid.NewGuid().ToString("N");
+        }
+
+        Docks ??= [];
+        if (Docks.Count == 0)
+        {
+            Docks.Add(new DockInstanceConfig
+            {
+                Id = "dock-bottom-main",
+                Name = "底部主工具栏",
+                IsEnabled = true,
+                Position = Position,
+                MonitorIndex = MonitorIndex,
+                EdgeOffsetPx = EdgeOffsetPx,
+                EdgeAlignmentRatio = 0.5,
+                ContentMode = DockContentMode.SharedGlobal,
+                ShowFrequentItems = true,
+                ShowLaunchProfiles = true
+            });
+        }
+
+        foreach (var dock in Docks)
+        {
+            dock.Normalize();
+        }
+
+        LaunchProfiles ??= [];
+        foreach (var profile in LaunchProfiles)
+        {
+            if (string.IsNullOrWhiteSpace(profile.Id))
+                profile.Id = Guid.NewGuid().ToString("N");
+            profile.Items ??= [];
+            foreach (var item in profile.Items)
+            {
+                if (string.IsNullOrWhiteSpace(item.Id))
+                    item.Id = Guid.NewGuid().ToString("N");
+                item.LaunchOrder = Math.Max(1, item.LaunchOrder);
+                item.FloatingPriority = Math.Max(1, item.FloatingPriority);
+                item.DelayAfterMs = Math.Clamp(item.DelayAfterMs, 0, 10000);
+            }
+        }
+    }
+
+    public AppSettings Clone() => new()
+    {
+        SchemaVersion = SchemaVersion,
+        Position = Position,
+        MonitorIndex = MonitorIndex,
+        EdgeOffsetPx = EdgeOffsetPx,
+        EnableAdaptiveEdgeSummon = EnableAdaptiveEdgeSummon,
+        AdaptiveFollowCursorPosition = AdaptiveFollowCursorPosition,
+        EnableMultiDock = EnableMultiDock,
+        Docks = Docks.Select(d => d.Clone()).ToList(),
+        IconSize = IconSize,
+        DockScale = DockScale,
+        Opacity = Opacity,
+        GlassFillOpacity = GlassFillOpacity,
+        BorderOpacity = BorderOpacity,
+        CornerRadius = CornerRadius,
+        Theme = Theme,
+        ShowLabels = ShowLabels,
+        EnableHoverZoom = EnableHoverZoom,
+        Mode = Mode,
+        AllowFloatAboveNonFullscreen = AllowFloatAboveNonFullscreen,
+        AllowFloatAboveBorderlessFullscreen = AllowFloatAboveBorderlessFullscreen,
+        SummonMode = SummonMode,
+        Trigger = Trigger.Clone(),
+        EdgeTriggerThicknessPx = EdgeTriggerThicknessPx,
+        EdgeHoverDelayMs = EdgeHoverDelayMs,
+        AutoHideDelayMs = AutoHideDelayMs,
+        AutoStartWithWindows = AutoStartWithWindows,
+        StartMinimizedToTray = StartMinimizedToTray,
+        EnableFrequentItems = EnableFrequentItems,
+        FrequentMaxCount = FrequentMaxCount,
+        FrequentIncludeApps = FrequentIncludeApps,
+        FrequentIncludeFolders = FrequentIncludeFolders,
+        FrequentIncludeFiles = FrequentIncludeFiles,
+        PinnedItems = PinnedItems.Select(x => x.Clone()).ToList(),
+        LaunchProfiles = LaunchProfiles.Select(p => p.Clone()).ToList()
+    };
+
+    public static AppSettings CreateDefault()
+    {
+        var settings = new AppSettings();
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        var downloads = System.IO.Path.Combine(userProfile, "Downloads");
+
+        settings.PinnedItems =
+        [
+            new DockItem
+            {
+                Name = "文件资源管理器",
+                TargetPath = "explorer.exe",
+                Kind = DockItemKind.Tool,
+                Order = 0
+            },
+            new DockItem
+            {
+                Name = "桌面",
+                TargetPath = desktop,
+                Kind = DockItemKind.Folder,
+                Order = 1
+            },
+            new DockItem
+            {
+                Name = "下载",
+                TargetPath = System.IO.Directory.Exists(downloads) ? downloads : userProfile,
+                Kind = DockItemKind.Folder,
+                Order = 2
+            },
+            new DockItem
+            {
+                Name = "记事本",
+                TargetPath = "notepad.exe",
+                Kind = DockItemKind.Tool,
+                Order = 3
+            },
+            new DockItem
+            {
+                Name = "终端",
+                TargetPath = "powershell.exe",
+                Kind = DockItemKind.Tool,
+                Order = 4
+            }
+        ];
+
+        settings.Docks =
+        [
+            new DockInstanceConfig
+            {
+                Id = "dock-bottom-main",
+                Name = "底部主工具栏",
+                IsEnabled = true,
+                Position = DockPosition.Bottom,
+                MonitorIndex = 0,
+                EdgeOffsetPx = 10,
+                EdgeAlignmentRatio = 0.5,
+                ContentMode = DockContentMode.SharedGlobal,
+                ShowFrequentItems = true,
+                ShowLaunchProfiles = true
+            },
+            new DockInstanceConfig
+            {
+                Id = "dock-right-tools",
+                Name = "右侧快捷工具栏",
+                IsEnabled = false,
+                Position = DockPosition.Right,
+                MonitorIndex = 0,
+                EdgeOffsetPx = 10,
+                EdgeAlignmentRatio = 0.5,
+                ContentMode = DockContentMode.SharedGlobal,
+                ShowFrequentItems = false,
+                ShowLaunchProfiles = true
+            }
+        ];
+
+        settings.LaunchProfiles =
+        [
+            new LaunchProfile
+            {
+                Name = "日常办公方案",
+                Description = "按顺序打开桌面文件夹与记事本，并按悬浮优先级排序窗口层级",
+                AccentColor = "#4DA3FF",
+                ShowOnDock = true,
+                Items =
+                [
+                    new ProfileLaunchItem
+                    {
+                        Name = "桌面文件夹",
+                        TargetPath = desktop,
+                        Kind = DockItemKind.Folder,
+                        LaunchOrder = 1,
+                        FloatingPriority = 2,
+                        PinTopMost = false,
+                        DelayAfterMs = 400
+                    },
+                    new ProfileLaunchItem
+                    {
+                        Name = "记事本",
+                        TargetPath = "notepad.exe",
+                        Kind = DockItemKind.Tool,
+                        LaunchOrder = 2,
+                        FloatingPriority = 1,
+                        PinTopMost = false,
+                        DelayAfterMs = 300
+                    }
+                ]
+            }
+        ];
+
+        settings.Normalize();
+        return settings;
+    }
+}

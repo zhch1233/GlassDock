@@ -1,0 +1,74 @@
+using System.IO;
+using System.Windows;
+using GlassDock.Services;
+
+namespace GlassDock;
+
+public partial class App : Application
+{
+    private const string SingleInstanceMutexName = "Global\\GlassDock_SingleInstance_Mutex_v1";
+    private Mutex? _instanceMutex;
+    private DockController? _controller;
+
+    protected override async void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        DispatcherUnhandledException += (_, exArgs) =>
+        {
+            LogCrash(exArgs.Exception);
+            exArgs.Handled = true;
+        };
+
+        AppDomain.CurrentDomain.UnhandledException += (_, exArgs) =>
+        {
+            if (exArgs.ExceptionObject is Exception ex)
+                LogCrash(ex);
+        };
+
+        _instanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool createdNew);
+        if (!createdNew)
+        {
+            MessageBox.Show(
+                "GlassDock 已在后台运行中，请点击任务栏右下角托盘图标打开工具栏或配置界面。",
+                "GlassDock",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            Shutdown();
+            return;
+        }
+
+        bool startedViaAutostart = e.Args.Any(a => a.Equals("--autostart", StringComparison.OrdinalIgnoreCase));
+        bool openSettingsOnStart = e.Args.Any(a => a.Equals("--settings", StringComparison.OrdinalIgnoreCase));
+
+        _controller = new DockController();
+        await _controller.InitializeAsync(startedViaAutostart);
+
+        if (openSettingsOnStart)
+        {
+            _controller.OpenSettingsWindow();
+        }
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _controller?.Dispose();
+        _instanceMutex?.Dispose();
+        base.OnExit(e);
+    }
+
+    private static void LogCrash(Exception ex)
+    {
+        try
+        {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GlassDock");
+            Directory.CreateDirectory(dir);
+            string logPath = Path.Combine(dir, "crash.log");
+            File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {ex}\r\n\r\n");
+        }
+        catch
+        {
+            // Ignore logging failures.
+        }
+    }
+}

@@ -1,0 +1,25 @@
+## .NET / Visual Studio / Build outputs
+bin/
+obj/
+out/
+publish/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+.vscode/
+*.nupkg
+*.snupkg
+*.log
+TestResults/
+coverage/
+
+## OS generated files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
+
+## Local runtime config / test artifacts
+*.local.json

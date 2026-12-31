@@ -1,0 +1,780 @@
+<Window x:Class="GlassDock.UI.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="GlassDock 图形化配置中心"
+        Width="1040"
+        Height="720"
+        MinWidth="880"
+        MinHeight="600"
+        WindowStartupLocation="CenterScreen"
+        Background="#11141C"
+        Closing="Window_Closing">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="220"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Left Navigation Sidebar -->
+        <Border Grid.Column="0"
+                Background="{StaticResource SidebarBgBrush}"
+                BorderBrush="{StaticResource BorderSubtleBrush}"
+                BorderThickness="0,0,1,0"
+                Padding="14,18">
+            <DockPanel LastChildFill="False">
+                <!-- App Brand Header -->
+                <StackPanel DockPanel.Dock="Top" Margin="6,0,6,18">
+                    <TextBlock Text="GlassDock" FontSize="20" FontWeight="Bold" Foreground="#FFFFFF"/>
+                    <TextBlock Text="Windows 原生透明扁平工具栏" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3,0,0"/>
+                    <Border x:Name="ModeStatusBadge"
+                            Margin="0,12,0,0"
+                            Padding="10,6"
+                            CornerRadius="8"
+                            Background="#1C2C45"
+                            BorderBrush="#3766A3"
+                            BorderThickness="1">
+                        <TextBlock x:Name="ModeStatusBadgeText"
+                                   Text="● 当前：工作模式"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="#8EC5FF"/>
+                    </Border>
+                </StackPanel>
+
+                <!-- Navigation Tabs -->
+                <StackPanel DockPanel.Dock="Top">
+                    <RadioButton x:Name="NavAppearance" Content="🎨  外观与位置" Style="{StaticResource NavTabStyle}" IsChecked="True" Checked="NavTab_Checked"/>
+                    <RadioButton x:Name="NavMultiDock" Content="🧩  多工具栏管理" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
+                    <RadioButton x:Name="NavModes" Content="⚡  工作/游戏模式与唤出" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
+                    <RadioButton x:Name="NavItems" Content="📁  全局工具栏项目" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
+                    <RadioButton x:Name="NavFrequent" Content="🔥  常用自动读取" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
+                    <RadioButton x:Name="NavProfiles" Content="🚀  多方案有序启动" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
+                    <RadioButton x:Name="NavStartup" Content="🔍  开机自启扫描" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
+                </StackPanel>
+
+                <!-- Bottom Quick Actions -->
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                    <Button Content="👁 显示 / 预览工具栏" Style="{StaticResource FlatButtonStyle}" Margin="0,0,0,8" Click="PreviewDock_Click"/>
+                    <Button Content="💾 保存全部配置" Style="{StaticResource AccentButtonStyle}" Click="SaveAll_Click"/>
+                    <TextBlock x:Name="SaveStatusText"
+                               Text=""
+                               FontSize="11"
+                               Foreground="{StaticResource SuccessBrush}"
+                               HorizontalAlignment="Center"
+                               Margin="0,6,0,0"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Main Right Content Area -->
+        <Grid Grid.Column="1" Margin="22,18,22,18">
+            <!-- ==================== PAGE 1: APPEARANCE & POSITION ==================== -->
+            <ScrollViewer x:Name="PageAppearance" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <TextBlock Text="外观与出现位置" FontSize="21" FontWeight="Bold" Margin="0,0,0,4"/>
+                    <TextBlock Text="自定义 macOS 风格透明扁平边框、工具栏大小、透明度以及屏幕边缘位置与自适应唤出。"
+                               Foreground="{StaticResource TextSecondaryBrush}" FontSize="12.5" Margin="0,0,0,16"/>
+
+                    <!-- Position & Adaptive Spawn Card -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <StackPanel>
+                            <TextBlock Text="屏幕出现位置与自适应停靠" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,12"/>
+
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="默认停靠边缘（上下左右）" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,0,0,6"/>
+                                    <UniformGrid Columns="4">
+                                        <RadioButton x:Name="PosTopRadio" Content="顶部" GroupName="PrimaryPos" Margin="0,0,6,0" Checked="LiveSetting_Changed"/>
+                                        <RadioButton x:Name="PosBottomRadio" Content="底部" GroupName="PrimaryPos" Margin="0,0,6,0" Checked="LiveSetting_Changed"/>
+                                        <RadioButton x:Name="PosLeftRadio" Content="左侧" GroupName="PrimaryPos" Margin="0,0,6,0" Checked="LiveSetting_Changed"/>
+                                        <RadioButton x:Name="PosRightRadio" Content="右侧" GroupName="PrimaryPos" Checked="LiveSetting_Changed"/>
+                                    </UniformGrid>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="默认目标显示器" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,0,0,6"/>
+                                    <ComboBox x:Name="PrimaryMonitorCombo" SelectionChanged="LiveSetting_Changed"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <Separator Background="#2B3447" Margin="0,4,0,12"/>
+
+                            <CheckBox x:Name="AdaptiveEdgeCheck"
+                                      Content="开启【出现地区自适应】：鼠标悬停在屏幕任意上/下/左/右边缘时，工具栏自动跟随到光标所在边缘与显示器唤出"
+                                      Margin="0,0,0,8"
+                                      Checked="LiveSetting_Changed"
+                                      Unchecked="LiveSetting_Changed"/>
+                            <CheckBox x:Name="AdaptiveFollowCursorCheck"
+                                      Content="自适应唤出时沿边缘对齐到光标附近位置（取消勾选则始终在边缘居中显示）"
+                                      Margin="24,0,0,4"
+                                      Checked="LiveSetting_Changed"
+                                      Unchecked="LiveSetting_Changed"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Glass Style, Size & Opacity Card -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <StackPanel>
+                            <TextBlock Text="macOS 透明扁平风格、大小与透明度" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,12"/>
+
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="180"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="玻璃视觉主题" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                <ComboBox x:Name="ThemeCombo" Grid.Column="1" Width="260" HorizontalAlignment="Left" SelectionChanged="LiveSetting_Changed">
+                                    <ComboBoxItem Content="深色透明玻璃 (Dark Glass)" Tag="DarkGlass"/>
+                                    <ComboBoxItem Content="浅色磨砂玻璃 (Light Glass)" Tag="LightGlass"/>
+                                    <ComboBoxItem Content="午夜蓝扁平玻璃 (Midnight Frost)" Tag="MidnightFrost"/>
+                                </ComboBox>
+                            </Grid>
+
+                            <!-- Sliders Grid -->
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="180"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="70"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="34"/>
+                                    <RowDefinition Height="34"/>
+                                    <RowDefinition Height="34"/>
+                                    <RowDefinition Height="34"/>
+                                    <RowDefinition Height="34"/>
+                                    <RowDefinition Height="34"/>
+                                    <RowDefinition Height="34"/>
+                                </Grid.RowDefinitions>
+
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="图标尺寸 (px)" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                <Slider x:Name="IconSizeSlider" Grid.Row="0" Grid.Column="1" Minimum="28" Maximum="80" Value="44" VerticalAlignment="Center" ValueChanged="LiveSlider_ValueChanged"/>
+                                <TextBlock x:Name="IconSizeVal" Grid.Row="0" Grid.Column="2" Text="44 px" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="工具栏整体缩放" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                <Slider x:Name="DockScaleSlider" Grid.Row="1" Grid.Column="1" Minimum="0.7" Maximum="1.5" Value="1.0" TickFrequency="0.05" VerticalAlignment="Center" ValueChanged="LiveSlider_ValueChanged"/>
+                                <TextBlock x:Name="DockScaleVal" Grid.Row="1" Grid.Column="2" Text="100%" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="整体透明度" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                <Slider x:Name="OpacitySlider" Grid.Row="2" Grid.Column="1" Minimum="0.25" Maximum="1.0" Value="0.88" VerticalAlignment="Center" ValueChanged="LiveSlider_ValueChanged"/>
+                                <TextBlock x:Name="OpacityVal" Grid.Row="2" Grid.Column="2" Text="88%" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+
+                                <TextBlock Grid.Row="3" Grid.Column="0" Text="背景玻璃不透明度" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                <Slider x:Name="GlassFillSlider" Grid.Row="3" Grid.Column="1" Minimum="0.15" Maximum="0.95" Value="0.62" VerticalAlignment="Center" ValueChanged="LiveSlider_ValueChanged"/>
+                                <TextBlock x:Name="GlassFillVal" Grid.Row="3" Grid.Column="2" Text="62%" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+
+                                <TextBlock Grid.Row="4" Grid.Column="0" Text="扁平边框亮度" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                <Slider x:Name="BorderOpacitySlider" Grid.Row="4" Grid.Column="1" Minimum="0.05" Maximum="0.85" Value="0.34" VerticalAlignment="Center" ValueChanged="LiveSlider_ValueChanged"/>
+                                <TextBlock x:Name="BorderOpacityVal" Grid.Row="4" Grid.Column="2" Text="34%" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+
+                                <TextBlock Grid.Row="5" Grid.Column="0" Text="圆角弧度 (px)" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                <Slider x:Name="CornerRadiusSlider" Grid.Row="5" Grid.Column="1" Minimum="4" Maximum="30" Value="18" VerticalAlignment="Center" ValueChanged="LiveSlider_ValueChanged"/>
+                                <TextBlock x:Name="CornerRadiusVal" Grid.Row="5" Grid.Column="2" Text="18 px" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+
+                                <TextBlock Grid.Row="6" Grid.Column="0" Text="距离屏幕边缘间距" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                <Slider x:Name="EdgeOffsetSlider" Grid.Row="6" Grid.Column="1" Minimum="0" Maximum="40" Value="10" VerticalAlignment="Center" ValueChanged="LiveSlider_ValueChanged"/>
+                                <TextBlock x:Name="EdgeOffsetVal" Grid.Row="6" Grid.Column="2" Text="10 px" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                            </Grid>
+
+                            <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                <CheckBox x:Name="ShowLabelsCheck" Content="在图标下方显示名称标签" Margin="0,0,24,0" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
+                                <CheckBox x:Name="HoverZoomCheck" Content="开启 macOS 风格悬停放大动效" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- ==================== PAGE 2: MULTI-DOCK MANAGER ==================== -->
+            <Grid x:Name="PageMultiDock" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0" Margin="0,0,0,12">
+                    <TextBlock Text="多工具栏配置（屏幕各处同时部署）" FontSize="21" FontWeight="Bold" Margin="0,0,0,4"/>
+                    <TextBlock Text="可在屏幕顶部、底部、左侧、右侧或多个显示器分别配置多个工具栏，并自由选择【同步全局排序】或【独立自定义内容】。"
+                               Foreground="{StaticResource TextSecondaryBrush}" FontSize="12.5"/>
+                </StackPanel>
+
+                <Border Grid.Row="1" Style="{StaticResource SettingsCardStyle}" Padding="14,12">
+                    <CheckBox x:Name="EnableMultiDockCheck"
+                              Content="启用多工具栏模式（启用后将按下方列表中已勾选启用的多个工具栏独立运行）"
+                              FontWeight="SemiBold"
+                              Checked="EnableMultiDockCheck_Changed"
+                              Unchecked="EnableMultiDockCheck_Changed"/>
+                </Border>
+
+                <Grid Grid.Row="2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="260"/>
+                        <ColumnDefinition Width="14"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Left Dock List -->
+                    <Border Grid.Column="0" Style="{StaticResource SettingsCardStyle}" Margin="0">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button Content="+ 新增工具栏" Style="{StaticResource AccentButtonStyle}" Margin="0,0,8,0" Click="AddDockInstance_Click"/>
+                                <Button Content="删除" Style="{StaticResource DangerButtonStyle}" Click="DeleteDockInstance_Click"/>
+                            </StackPanel>
+                            <TextBlock DockPanel.Dock="Top" Text="已配置的工具栏列表" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                            <ListBox x:Name="DockInstancesList"
+                                     Style="{StaticResource DarkListBoxStyle}"
+                                     SelectionChanged="DockInstancesList_SelectionChanged">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="4,3">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13"/>
+                                                <TextBlock Text="  [" Foreground="#8B98B3" FontSize="11.5"/>
+                                                <TextBlock Text="{Binding PositionDisplay}" Foreground="#4DA3FF" FontSize="11.5"/>
+                                                <TextBlock Text="]" Foreground="#8B98B3" FontSize="11.5"/>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding ContentModeDisplay}" Foreground="#9BA6BE" FontSize="11"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </DockPanel>
+                    </Border>
+
+                    <!-- Right Dock Detail Editor -->
+                    <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
+                        <Border x:Name="DockInstanceEditorPanel" Style="{StaticResource SettingsCardStyle}" Margin="0">
+                            <StackPanel>
+                                <TextBlock Text="选中工具栏属性设置" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,12"/>
+
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="12"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="工具栏名称" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,0,0,4"/>
+                                        <TextBox x:Name="DockNameBox" TextChanged="DockInstanceField_Changed"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="DockEnabledCheck" Grid.Column="2" Content="启用此工具栏" VerticalAlignment="Bottom" Margin="0,0,0,6"
+                                              Checked="DockInstanceField_Changed" Unchecked="DockInstanceField_Changed"/>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="12"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="停靠边缘" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,0,0,4"/>
+                                        <ComboBox x:Name="DockPosCombo" SelectionChanged="DockInstanceField_Changed">
+                                            <ComboBoxItem Content="底部 (Bottom)" Tag="Bottom"/>
+                                            <ComboBoxItem Content="顶部 (Top)" Tag="Top"/>
+                                            <ComboBoxItem Content="左侧 (Left)" Tag="Left"/>
+                                            <ComboBoxItem Content="右侧 (Right)" Tag="Right"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="所在显示器" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,0,0,4"/>
+                                        <ComboBox x:Name="DockMonitorCombo" SelectionChanged="DockInstanceField_Changed"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="150"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="60"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="沿边缘停靠偏移" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    <Slider x:Name="DockAlignmentSlider" Grid.Column="1" Minimum="0.0" Maximum="1.0" Value="0.5" TickFrequency="0.05" VerticalAlignment="Center" ValueChanged="DockAlignmentSlider_ValueChanged"/>
+                                    <TextBlock x:Name="DockAlignmentVal" Grid.Column="2" Text="50%" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                    <CheckBox x:Name="DockShowFreqCheck" Content="显示常用推荐" Margin="0,0,20,0" Checked="DockInstanceField_Changed" Unchecked="DockInstanceField_Changed"/>
+                                    <CheckBox x:Name="DockShowProfilesCheck" Content="显示快捷启动方案" Checked="DockInstanceField_Changed" Unchecked="DockInstanceField_Changed"/>
+                                </StackPanel>
+
+                                <Separator Background="#2B3447" Margin="0,4,0,12"/>
+
+                                <TextBlock Text="此工具栏的内容与排序模式" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                                <RadioButton x:Name="DockModeSharedRadio"
+                                             GroupName="DockContentMode"
+                                             Content="与全局工具栏同步（显示相同的项目与排序）"
+                                             Margin="0,0,0,6"
+                                             Checked="DockContentMode_Changed"/>
+                                <RadioButton x:Name="DockModeCustomRadio"
+                                             GroupName="DockContentMode"
+                                             Content="独立自定义内容（仅此工具栏专属的项目列表与排序）"
+                                             Margin="0,0,0,10"
+                                             Checked="DockContentMode_Changed"/>
+
+                                <!-- Custom Items Editor (visible only when Custom is selected) -->
+                                <StackPanel x:Name="CustomDockItemsPanel" Visibility="Collapsed">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                        <Button Content="+ 添加项目" Style="{StaticResource AccentButtonStyle}" Margin="0,0,6,0" Click="CustomDockAddItem_Click"/>
+                                        <Button Content="编辑" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,0" Click="CustomDockEditItem_Click"/>
+                                        <Button Content="上移" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,0" Click="CustomDockMoveUp_Click"/>
+                                        <Button Content="下移" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,0" Click="CustomDockMoveDown_Click"/>
+                                        <Button Content="从全局复制" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,0" Click="CustomDockCopyGlobal_Click"/>
+                                        <Button Content="移除" Style="{StaticResource DangerButtonStyle}" Click="CustomDockRemoveItem_Click"/>
+                                    </StackPanel>
+                                    <DataGrid x:Name="CustomDockItemsGrid" Style="{StaticResource DarkDataGridStyle}" Height="190">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="顺序" Binding="{Binding Order}" Width="54"/>
+                                            <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="140"/>
+                                            <DataGridTextColumn Header="类型" Binding="{Binding Kind}" Width="90"/>
+                                            <DataGridTextColumn Header="路径" Binding="{Binding TargetPath}" Width="*"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </ScrollViewer>
+                </Grid>
+            </Grid>
+
+            <!-- ==================== PAGE 3: WORK / GAME MODE & TRIGGERS ==================== -->
+            <ScrollViewer x:Name="PageModes" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <TextBlock Text="工作模式、游戏模式与唤出触发" FontSize="21" FontWeight="Bold" Margin="0,0,0,4"/>
+                    <TextBlock Text="配置工作模式下的悬浮层级和唤出方式，或在游戏模式下彻底静默隐藏至系统托盘。"
+                               Foreground="{StaticResource TextSecondaryBrush}" FontSize="12.5" Margin="0,0,0,16"/>
+
+                    <!-- Mode Cards -->
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Border x:Name="WorkModeCard" Grid.Column="0" Style="{StaticResource SettingsCardStyle}" Margin="0" Cursor="Hand" MouseLeftButtonUp="SelectWorkMode_Click">
+                            <StackPanel>
+                                <RadioButton x:Name="WorkModeRadio" GroupName="AppModeGroup" Content="工作模式 (Work Mode)" FontSize="15" FontWeight="Bold" Checked="ModeRadio_Changed"/>
+                                <TextBlock Text="支持悬浮显示、边缘悬停自动唤出、快捷键/鼠标主动唤出以及自适应定位。"
+                                           Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" TextWrapping="Wrap" Margin="22,6,0,0"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border x:Name="GameModeCard" Grid.Column="2" Style="{StaticResource SettingsCardStyle}" Margin="0" Cursor="Hand" MouseLeftButtonUp="SelectGameMode_Click">
+                            <StackPanel>
+                                <RadioButton x:Name="GameModeRadio" GroupName="AppModeGroup" Content="游戏模式 (Game Mode)" FontSize="15" FontWeight="Bold" Checked="ModeRadio_Changed"/>
+                                <TextBlock Text="彻底卸载键盘/鼠标监听与边缘悬停检测，无论如何绝不会自由唤出，仅静默最小化在系统托盘。"
+                                           Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" TextWrapping="Wrap" Margin="22,6,0,0"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <!-- Work Mode Floating Policy -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <StackPanel>
+                            <TextBlock Text="工作模式 · 悬浮层级策略" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                            <CheckBox x:Name="AllowFloatNonFsCheck"
+                                      Content="允许悬浮显示在非全屏应用上方（取消勾选则不覆盖在常规活动窗口上）"
+                                      Margin="0,0,0,8"
+                                      Checked="LiveSetting_Changed"
+                                      Unchecked="LiveSetting_Changed"/>
+                            <CheckBox x:Name="AllowFloatBorderlessCheck"
+                                      Content="允许悬浮显示在【无边框全屏】应用上方（真正独占 Direct3D 全屏时自动避让）"
+                                      Margin="24,0,0,0"
+                                      Checked="LiveSetting_Changed"
+                                      Unchecked="LiveSetting_Changed"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Summon Mode & Active Trigger Config -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <StackPanel>
+                            <TextBlock Text="工作模式 · 唤出方式配置" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
+
+                            <UniformGrid Columns="2" Margin="0,0,0,12">
+                                <RadioButton x:Name="SummonEdgeRadio" GroupName="SummonModeGroup" Content="鼠标光标移至屏幕边缘自动唤出" Margin="0,0,0,6" Checked="LiveSetting_Changed"/>
+                                <RadioButton x:Name="SummonActiveRadio" GroupName="SummonModeGroup" Content="仅主动唤出（按键 / 组合键 / 双击 / 鼠标连点）" Margin="0,0,0,6" Checked="LiveSetting_Changed"/>
+                                <RadioButton x:Name="SummonBothRadio" GroupName="SummonModeGroup" Content="边缘悬停 + 主动唤出同时启用（推荐）" Checked="LiveSetting_Changed"/>
+                                <RadioButton x:Name="SummonAlwaysRadio" GroupName="SummonModeGroup" Content="常驻显示（不自动隐藏）" Checked="LiveSetting_Changed"/>
+                            </UniformGrid>
+
+                            <Separator Background="#2B3447" Margin="0,4,0,12"/>
+
+                            <TextBlock Text="主动唤出触发器设置" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,8"/>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="220"/>
+                                    <ColumnDefinition Width="12"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <ComboBox x:Name="TriggerTypeCombo" Grid.Column="0" SelectionChanged="TriggerTypeCombo_SelectionChanged">
+                                    <ComboBoxItem Content="单次按下某个键位" Tag="SingleKey"/>
+                                    <ComboBoxItem Content="按下组合键" Tag="KeyCombo"/>
+                                    <ComboBoxItem Content="某个键位双击" Tag="KeyDoubleTap"/>
+                                    <ComboBoxItem Content="鼠标多次点击" Tag="MouseMultiClick"/>
+                                </ComboBox>
+
+                                <Border Grid.Column="2" Background="#141923" BorderBrush="#354057" BorderThickness="1" CornerRadius="6" Padding="10,6">
+                                    <TextBlock x:Name="TriggerSummaryText" Text="双击按键: Left Shift (380ms)" VerticalAlignment="Center" Foreground="#8EC5FF" FontWeight="SemiBold"/>
+                                </Border>
+
+                                <Button x:Name="CaptureHotkeyButton" Grid.Column="3" Content="录制按键..." Style="{StaticResource AccentButtonStyle}" Margin="8,0,0,0" Click="CaptureHotkey_Click"/>
+                            </Grid>
+
+                            <!-- Double-tap interval panel -->
+                            <Grid x:Name="DoubleTapOptionsPanel" Margin="0,4,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="180"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="70"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="双击判定间隔 (ms)" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                <Slider x:Name="DoubleTapMsSlider" Grid.Column="1" Minimum="180" Maximum="900" Value="380" VerticalAlignment="Center" ValueChanged="TriggerDetail_Changed"/>
+                                <TextBlock x:Name="DoubleTapMsVal" Grid.Column="2" Text="380 ms" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+
+                            <!-- Mouse multi-click panel -->
+                            <Grid x:Name="MouseTriggerOptionsPanel" Margin="0,4,0,8" Visibility="Collapsed">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="12"/>
+                                    <ColumnDefinition Width="140"/>
+                                    <ColumnDefinition Width="12"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="触发鼠标按键" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,0,0,4"/>
+                                    <ComboBox x:Name="MouseButtonCombo" SelectionChanged="TriggerDetail_Changed">
+                                        <ComboBoxItem Content="鼠标中键 (推荐)" Tag="Middle"/>
+                                        <ComboBoxItem Content="鼠标侧键 1 (后退)" Tag="XButton1"/>
+                                        <ComboBoxItem Content="鼠标侧键 2 (前进)" Tag="XButton2"/>
+                                        <ComboBoxItem Content="鼠标右键" Tag="Right"/>
+                                        <ComboBoxItem Content="鼠标左键" Tag="Left"/>
+                                    </ComboBox>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="连续点击次数" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,0,0,4"/>
+                                    <ComboBox x:Name="MouseClickCountCombo" SelectionChanged="TriggerDetail_Changed">
+                                        <ComboBoxItem Content="连点 2 次" Tag="2"/>
+                                        <ComboBoxItem Content="连点 3 次" Tag="3"/>
+                                        <ComboBoxItem Content="连点 4 次" Tag="4"/>
+                                        <ComboBoxItem Content="连点 5 次" Tag="5"/>
+                                    </ComboBox>
+                                </StackPanel>
+                                <StackPanel Grid.Column="4">
+                                    <TextBlock x:Name="MouseIntervalLabel" Text="连点判定窗口: 450 ms" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,0,0,6"/>
+                                    <Slider x:Name="MouseIntervalSlider" Minimum="200" Maximum="1200" Value="450" ValueChanged="TriggerDetail_Changed"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <Separator Background="#2B3447" Margin="0,8,0,12"/>
+
+                            <!-- Edge hover & auto-hide timing -->
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="180"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="70"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="32"/>
+                                    <RowDefinition Height="32"/>
+                                    <RowDefinition Height="32"/>
+                                </Grid.RowDefinitions>
+
+                                <TextBlock Grid.Row="0" Text="边缘触发感应宽度 (px)" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                <Slider x:Name="EdgeThicknessSlider" Grid.Row="0" Grid.Column="1" Minimum="2" Maximum="20" Value="6" VerticalAlignment="Center" ValueChanged="LiveSlider_ValueChanged"/>
+                                <TextBlock x:Name="EdgeThicknessVal" Grid.Row="0" Grid.Column="2" Text="6 px" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+
+                                <TextBlock Grid.Row="1" Text="边缘悬停延迟 (ms)" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                <Slider x:Name="EdgeDelaySlider" Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="800" Value="120" VerticalAlignment="Center" ValueChanged="LiveSlider_ValueChanged"/>
+                                <TextBlock x:Name="EdgeDelayVal" Grid.Row="1" Grid.Column="2" Text="120 ms" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+
+                                <TextBlock Grid.Row="2" Text="移开后自动隐藏延迟 (ms)" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                <Slider x:Name="AutoHideDelaySlider" Grid.Row="2" Grid.Column="1" Minimum="200" Maximum="3000" Value="650" VerticalAlignment="Center" ValueChanged="LiveSlider_ValueChanged"/>
+                                <TextBlock x:Name="AutoHideDelayVal" Grid.Row="2" Grid.Column="2" Text="650 ms" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Startup integration -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <StackPanel>
+                            <TextBlock Text="Windows 系统集成" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                            <CheckBox x:Name="AutoStartCheck" Content="随 Windows 开机自启动 GlassDock" Margin="0,0,0,8" Checked="AutoStartCheck_Changed" Unchecked="AutoStartCheck_Changed"/>
+                            <CheckBox x:Name="StartMinimizedCheck" Content="启动时默认静默隐藏在托盘（等待唤出）" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- ==================== PAGE 4: GLOBAL PINNED ITEMS ==================== -->
+            <Grid x:Name="PageItems" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0" Margin="0,0,0,12">
+                    <TextBlock Text="全局工具栏快捷项目" FontSize="21" FontWeight="Bold" Margin="0,0,0,4"/>
+                    <TextBlock Text="添加常用工具、应用、文件或文件夹。你也可以直接把文件或文件夹拖放到悬浮工具栏上。"
+                               Foreground="{StaticResource TextSecondaryBrush}" FontSize="12.5"/>
+                </StackPanel>
+
+                <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
+                    <Button Content="+ 添加应用/文件/文件夹" Style="{StaticResource AccentButtonStyle}" Margin="0,0,8,0" Click="GlobalItemAdd_Click"/>
+                    <Button Content="编辑" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="GlobalItemEdit_Click"/>
+                    <Button Content="上移" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="GlobalItemMoveUp_Click"/>
+                    <Button Content="下移" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="GlobalItemMoveDown_Click"/>
+                    <Button Content="测试打开" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="GlobalItemLaunch_Click"/>
+                    <Button Content="移除" Style="{StaticResource DangerButtonStyle}" Click="GlobalItemRemove_Click"/>
+                </StackPanel>
+
+                <DataGrid x:Name="GlobalItemsGrid" Grid.Row="2" Style="{StaticResource DarkDataGridStyle}">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="顺序" Binding="{Binding Order}" Width="56"/>
+                        <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="160"/>
+                        <DataGridTextColumn Header="类型" Binding="{Binding Kind}" Width="100"/>
+                        <DataGridTextColumn Header="目标路径" Binding="{Binding TargetPath}" Width="*"/>
+                        <DataGridTextColumn Header="参数" Binding="{Binding Arguments}" Width="130"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Grid>
+
+            <!-- ==================== PAGE 5: AUTO-READ FREQUENT ITEMS ==================== -->
+            <Grid x:Name="PageFrequent" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0" Margin="0,0,0,12">
+                    <TextBlock Text="自动读取最频繁的文件夹 / 工具 / 应用 / 文件" FontSize="21" FontWeight="Bold" Margin="0,0,0,4"/>
+                    <TextBlock Text="结合 Windows 原生最近使用记录与本工具使用频率，智能推荐常用项目并展示在工具栏中。"
+                               Foreground="{StaticResource TextSecondaryBrush}" FontSize="12.5"/>
+                </StackPanel>
+
+                <Border Grid.Row="1" Style="{StaticResource SettingsCardStyle}">
+                    <StackPanel>
+                        <CheckBox x:Name="EnableFrequentCheck"
+                                  Content="开启自动读取常用文件夹 / 工具 / 应用 / 文件并显示在工具栏"
+                                  FontWeight="SemiBold"
+                                  Margin="0,0,0,10"
+                                  Checked="FrequentSetting_Changed"
+                                  Unchecked="FrequentSetting_Changed"/>
+
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="150"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="60"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="最多显示条数" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                            <Slider x:Name="FrequentMaxSlider" Grid.Column="1" Minimum="1" Maximum="16" Value="5" VerticalAlignment="Center" ValueChanged="FrequentMaxSlider_ValueChanged"/>
+                            <TextBlock x:Name="FrequentMaxVal" Grid.Column="2" Text="5 项" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </Grid>
+
+                        <StackPanel Orientation="Horizontal">
+                            <CheckBox x:Name="FreqAppsCheck" Content="包含应用与工具" Margin="0,0,20,0" Checked="FrequentSetting_Changed" Unchecked="FrequentSetting_Changed"/>
+                            <CheckBox x:Name="FreqFoldersCheck" Content="包含文件夹" Margin="0,0,20,0" Checked="FrequentSetting_Changed" Unchecked="FrequentSetting_Changed"/>
+                            <CheckBox x:Name="FreqFilesCheck" Content="包含文件" Checked="FrequentSetting_Changed" Unchecked="FrequentSetting_Changed"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,10">
+                    <Button Content="🔄 立即重新读取" Style="{StaticResource AccentButtonStyle}" Margin="0,0,8,0" Click="RefreshFrequent_Click"/>
+                    <Button Content="📌 固定到全局工具栏" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="PinFrequentItem_Click"/>
+                    <Button Content="▶ 打开选中项" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="OpenFrequentItem_Click"/>
+                    <Button Content="📂 打开所在目录" Style="{StaticResource FlatButtonStyle}" Click="OpenFrequentFolder_Click"/>
+                </StackPanel>
+
+                <DataGrid x:Name="FrequentGrid" Grid.Row="3" Style="{StaticResource DarkDataGridStyle}">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="150"/>
+                        <DataGridTextColumn Header="类型" Binding="{Binding KindDisplay}" Width="76"/>
+                        <DataGridTextColumn Header="频次" Binding="{Binding AccessCount}" Width="60"/>
+                        <DataGridTextColumn Header="最近使用" Binding="{Binding LastUsedLocalDisplay}" Width="100"/>
+                        <DataGridTextColumn Header="来源" Binding="{Binding Source}" Width="135"/>
+                        <DataGridTextColumn Header="完整路径" Binding="{Binding TargetPath}" Width="*"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Grid>
+
+            <!-- ==================== PAGE 6: LAUNCH PROFILES ==================== -->
+            <Grid x:Name="PageProfiles" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0" Margin="0,0,0,12">
+                    <TextBlock Text="自定义多方案有序启动 &amp; 悬浮优先级控制" FontSize="21" FontWeight="Bold" Margin="0,0,0,4"/>
+                    <TextBlock Text="保存多个工作/创作方案：点击后按【启动顺序】依次打开一系列文件夹/工具/应用/文件，并按【悬浮优先级】(1=最顶层) 排列窗口层级。"
+                               Foreground="{StaticResource TextSecondaryBrush}" FontSize="12.5"/>
+                </StackPanel>
+
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="230"/>
+                        <ColumnDefinition Width="14"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Saved Profiles List -->
+                    <Border Grid.Column="0" Style="{StaticResource SettingsCardStyle}" Margin="0">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <Button Content="+ 新建方案" Style="{StaticResource AccentButtonStyle}" Margin="0,0,6,0" Click="ProfileAdd_Click"/>
+                                    <Button Content="复制" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,0" Click="ProfileDuplicate_Click"/>
+                                    <Button Content="删除" Style="{StaticResource DangerButtonStyle}" Click="ProfileDelete_Click"/>
+                                </StackPanel>
+                            </StackPanel>
+                            <TextBlock DockPanel.Dock="Top" Text="已保存方案" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                            <ListBox x:Name="ProfilesList" Style="{StaticResource DarkListBoxStyle}" SelectionChanged="ProfilesList_SelectionChanged">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="4,3">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13"/>
+                                            <TextBlock Text="{Binding Description}" Foreground="#9BA6BE" FontSize="11" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </DockPanel>
+                    </Border>
+
+                    <!-- Profile Details & Ordered Items -->
+                    <Border x:Name="ProfileDetailPanel" Grid.Column="2" Style="{StaticResource SettingsCardStyle}" Margin="0">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Top">
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="140"/>
+                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="方案名称" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,0,0,4"/>
+                                        <TextBox x:Name="ProfileNameBox" TextChanged="ProfileMeta_Changed"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="标签主题色" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,0,0,4"/>
+                                        <ComboBox x:Name="ProfileColorCombo" SelectionChanged="ProfileMeta_Changed">
+                                            <ComboBoxItem Content="冰川蓝 (#4DA3FF)" Tag="#4DA3FF"/>
+                                            <ComboBoxItem Content="翡翠绿 (#3CD070)" Tag="#3CD070"/>
+                                            <ComboBoxItem Content="琥珀金 (#F5B742)" Tag="#F5B742"/>
+                                            <ComboBoxItem Content="紫罗兰 (#A67CFF)" Tag="#A67CFF"/>
+                                            <ComboBoxItem Content="珊瑚红 (#FF6B7A)" Tag="#FF6B7A"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <Button Grid.Column="4"
+                                            Content="▶ 一键运行此方案"
+                                            Style="{StaticResource AccentButtonStyle}"
+                                            VerticalAlignment="Bottom"
+                                            Padding="14,7"
+                                            Click="RunSelectedProfile_Click"/>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="12"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="ProfileDescBox" Grid.Column="0" ToolTip="方案说明" TextChanged="ProfileMeta_Changed"/>
+                                    <CheckBox x:Name="ProfileShowOnDockCheck" Grid.Column="2" Content="在工具栏快捷显示" VerticalAlignment="Center" Checked="ProfileMeta_Changed" Unchecked="ProfileMeta_Changed"/>
+                                </Grid>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,4,0,8">
+                                    <Button Content="+ 添加启动项" Style="{StaticResource AccentButtonStyle}" Margin="0,0,6,0" Click="ProfileItemAdd_Click"/>
+                                    <Button Content="编辑" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,0" Click="ProfileItemEdit_Click"/>
+                                    <Button Content="启动顺位 ↑" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,0" Click="ProfileOrderUp_Click"/>
+                                    <Button Content="启动顺位 ↓" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,0" Click="ProfileOrderDown_Click"/>
+                                    <Button Content="悬浮优先级 ↑" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,0" Click="ProfilePriorityHigher_Click" ToolTip="数字越小越靠最顶层显示 (1=最顶层)"/>
+                                    <Button Content="悬浮优先级 ↓" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,0" Click="ProfilePriorityLower_Click"/>
+                                    <Button Content="移除" Style="{StaticResource DangerButtonStyle}" Click="ProfileItemRemove_Click"/>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <DataGrid x:Name="ProfileItemsGrid" Style="{StaticResource DarkDataGridStyle}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="启动顺序" Binding="{Binding LaunchOrder}" Width="72"/>
+                                    <DataGridTextColumn Header="悬浮优先级" Binding="{Binding FloatingPriority}" Width="84"/>
+                                    <DataGridTextColumn Header="置顶" Binding="{Binding PinTopMost}" Width="56"/>
+                                    <DataGridTextColumn Header="延迟(ms)" Binding="{Binding DelayAfterMs}" Width="74"/>
+                                    <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="130"/>
+                                    <DataGridTextColumn Header="目标路径" Binding="{Binding TargetPath}" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <!-- ==================== PAGE 7: NON-SYSTEM STARTUP APPS SCANNER ==================== -->
+            <Grid x:Name="PageStartup" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0" Margin="0,0,0,12">
+                    <TextBlock Text="自动读取开机自启动的非系统程序应用" FontSize="21" FontWeight="Bold" Margin="0,0,0,4"/>
+                    <TextBlock x:Name="StartupSummaryText"
+                               Text="自动扫描注册表 Run、用户/公共启动文件夹与登录触发计划任务，并智能过滤 Windows 系统组件。"
+                               Foreground="{StaticResource TextSecondaryBrush}" FontSize="12.5"/>
+                </StackPanel>
+
+                <Grid Grid.Row="1" Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="240"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="StartupSearchBox" Grid.Column="0" ToolTip="按名称、发布者或路径筛选..." TextChanged="StartupSearchBox_TextChanged"/>
+                    <CheckBox x:Name="ShowSystemStartupCheck" Grid.Column="2" Content="同时显示已过滤的 Windows 系统组件" VerticalAlignment="Center"
+                              Checked="ShowSystemStartupCheck_Changed" Unchecked="ShowSystemStartupCheck_Changed"/>
+                    <Button x:Name="RescanStartupButton" Grid.Column="4" Content="🔄 重新扫描开机自启项" Style="{StaticResource AccentButtonStyle}" Click="RescanStartup_Click"/>
+                </Grid>
+
+                <DataGrid x:Name="StartupGrid" Grid.Row="2" Style="{StaticResource DarkDataGridStyle}">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="程序名称" Binding="{Binding Name}" Width="145"/>
+                        <DataGridTextColumn Header="状态" Binding="{Binding StatusDisplay}" Width="68"/>
+                        <DataGridTextColumn Header="类别" Binding="{Binding CategoryDisplay}" Width="115"/>
+                        <DataGridTextColumn Header="发布者" Binding="{Binding Publisher}" Width="130"/>
+                        <DataGridTextColumn Header="自启来源" Binding="{Binding Source}" Width="145"/>
+                        <DataGridTextColumn Header="程序路径" Binding="{Binding ExecutablePath}" Width="*"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+
+                <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,10,0,0">
+                    <Button Content="📌 固定到全局工具栏" Style="{StaticResource AccentButtonStyle}" Margin="0,0,8,0" Click="PinStartupToDock_Click"/>
+                    <Button Content="🚀 添加到当前选中方案" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="AddStartupToProfile_Click"/>
+                    <Button Content="▶ 立即启动" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="LaunchStartupApp_Click"/>
+                    <Button Content="📂 打开程序所在文件夹" Style="{StaticResource FlatButtonStyle}" Click="OpenStartupFolder_Click"/>
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>
