@@ -1,9 +1,11 @@
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
 using GlassDock.Models;
 using GlassDock.Native;
 using GlassDock.Services;
@@ -16,23 +18,53 @@ namespace GlassDock.UI;
 public partial class SettingsWindow : Window
 {
     private readonly DockController _controller;
+    private readonly bool _openUpdatesInitially;
     private AppSettings _draft;
     private DockThemeDefinition _editingTheme;
     private List<DockThemeDefinition> _availableThemes = [];
     private bool _isLoadingUi = true;
     private List<StartupAppInfo> _allScannedStartupApps = [];
     private List<FrequentItem> _cachedFrequentItems = [];
+    private UpdateCheckResult? _latestUpdateResult;
 
-    public SettingsWindow(DockController controller)
+    public SettingsWindow(DockController controller, bool openUpdatesInitially = false)
     {
         _controller = controller;
+        _openUpdatesInitially = openUpdatesInitially;
         _draft = controller.CurrentSettings.Clone();
         _editingTheme = controller.ThemeService.ResolveActiveTheme(_draft);
         _isLoadingUi = true;
         InitializeComponent();
+        LoadBrandIconsAndVersion();
 
         SourceInitialized += (_, _) => WindowBackdropHelper.ApplyModernSettingsBackdrop(this);
         Loaded += SettingsWindow_Loaded;
+    }
+
+    private void LoadBrandIconsAndVersion()
+    {
+        string ver = UpdateService.NormalizeVersionLabel(UpdateService.GetCurrentVersionString());
+        SidebarVersionText.Text = $"Windows 原生工具栏 · {ver}";
+        AboutCurrentVersionText.Text = ver;
+
+        try
+        {
+            var uri = new Uri("pack://application:,,,/Assets/GlassDock.png", UriKind.Absolute);
+            var bmp = new BitmapImage(uri);
+            SidebarAppIcon.Source = bmp;
+            AboutAppIcon.Source = bmp;
+            Icon = bmp;
+        }
+        catch
+        {
+            // Fallback gracefully if asset not loaded.
+        }
+    }
+
+    public void NavigateToUpdatesTab()
+    {
+        NavUpdates.IsChecked = true;
+        _ = RunCheckForUpdatesAsync();
     }
 
     private async void SettingsWindow_Loaded(object sender, RoutedEventArgs e)
@@ -40,6 +72,10 @@ public partial class SettingsWindow : Window
         PopulateMonitors();
         _availableThemes = _controller.ThemeService.LoadAllThemes();
         LoadDraftIntoUi();
+        if (_openUpdatesInitially)
+        {
+            NavigateToUpdatesTab();
+        }
         await RefreshFrequentGridAsync();
         await RefreshStartupGridAsync();
     }
@@ -155,6 +191,7 @@ public partial class SettingsWindow : Window
             AutoStartCheck.IsChecked = _draft.AutoStartWithWindows || _controller.AutoStartService.IsEnabled();
             StartMinimizedCheck.IsChecked = _draft.StartMinimizedToTray;
             RunStartupProfilesOnNormalCheck.IsChecked = _draft.RunStartupProfilesOnNormalLaunch;
+            AutoCheckUpdatesCheck.IsChecked = _draft.AutoCheckUpdatesOnStartup;
             RebuildStartupProfilesChecklist();
 
             UpdateSliderLabels();
@@ -550,6 +587,7 @@ public partial class SettingsWindow : Window
         _draft.EnableAlwaysShowTrigger = EnableAlwaysShowTriggerCheck.IsChecked == true;
         _draft.StartMinimizedToTray = StartMinimizedCheck.IsChecked == true;
         _draft.RunStartupProfilesOnNormalLaunch = RunStartupProfilesOnNormalCheck.IsChecked == true;
+        _draft.AutoCheckUpdatesOnStartup = AutoCheckUpdatesCheck.IsChecked == true;
 
         _draft.EnableFrequentItems = EnableFrequentCheck.IsChecked == true;
         _draft.FrequentMaxCount = (int)Math.Round(FrequentMaxSlider.Value);
@@ -763,6 +801,7 @@ public partial class SettingsWindow : Window
         PageFrequent.Visibility = NavFrequent.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PageProfiles.Visibility = NavProfiles.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PageStartup.Visibility = NavStartup.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PageUpdates.Visibility = NavUpdates.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void LiveSetting_Changed(object sender, RoutedEventArgs e) => ApplyDraftLive();
@@ -1689,6 +1728,161 @@ public partial class SettingsWindow : Window
         if (StartupGrid.SelectedItem is not StartupAppInfo app) return;
         string target = string.IsNullOrWhiteSpace(app.ExecutablePath) ? app.RegistryLocation : app.ExecutablePath;
         _controller.LauncherService.OpenContainingFolder(target);
+    }
+
+    // ==================== PAGE 8: GITHUB UPDATES & ABOUT ====================
+    private async void CheckUpdate_Click(object sender, RoutedEventArgs e) => await RunCheckForUpdatesAsync();
+
+    private async Task RunCheckForUpdatesAsync()
+    {
+        CheckUpdateButton.IsEnabled = false;
+        UpdateChoiceButtonsPanel.Visibility = Visibility.Collapsed;
+        UpdateProgressPanel.Visibility = Visibility.Collapsed;
+        UpdateStatusTitle.Text = "正在连接 GitHub 检查最新版本...";
+        UpdateStatusSubText.Text = UpdateService.LatestReleaseApiUrl;
+
+        try
+        {
+            var result = await _controller.UpdateService.CheckForUpdatesAsync();
+            _latestUpdateResult = result;
+
+            if (!result.Success)
+            {
+                LatestVersionBadge.Visibility = Visibility.Collapsed;
+                ReleaseNotesContainer.Visibility = Visibility.Collapsed;
+                UpdateStatusTitle.Text = "检查更新失败";
+                UpdateStatusSubText.Text = result.ErrorMessage ?? "无法连接到 GitHub API。";
+                return;
+            }
+
+            LatestVersionBadge.Visibility = Visibility.Visible;
+            LatestVersionBadgeText.Text = $"GitHub 最新：{result.LatestVersion}";
+
+            if (!string.IsNullOrWhiteSpace(result.ReleaseNotes))
+            {
+                ReleaseNotesBox.Text = result.ReleaseNotes.Trim();
+                ReleaseNotesContainer.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                ReleaseNotesContainer.Visibility = Visibility.Collapsed;
+            }
+
+            string pubTime = result.PublishedAt.HasValue
+                ? result.PublishedAt.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+                : "未知";
+
+            if (result.HasUpdate)
+            {
+                UpdateStatusTitle.Text = $"🎉 发现新版本：{result.LatestVersion}（当前：{result.CurrentVersion}）";
+                string assetDesc = result.DownloadAsset is not null
+                    ? $"安装包：{result.DownloadAsset.Name} ({result.DownloadAsset.SizeBytes / 1024.0:0.0} KB)"
+                    : "可在 GitHub Release 页面手动下载";
+                UpdateStatusSubText.Text = $"{result.ReleaseTitle} · 发布于 {pubTime} · {assetDesc}";
+
+                DownloadAndUpdateButton.IsEnabled = result.DownloadAsset is not null;
+                UpdateChoiceButtonsPanel.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                UpdateStatusTitle.Text = $"✓ 当前已是最新版本 ({result.CurrentVersion})";
+                UpdateStatusSubText.Text = $"GitHub 最新 Release：{result.LatestVersion}（发布于 {pubTime}）";
+                UpdateChoiceButtonsPanel.Visibility = Visibility.Collapsed;
+            }
+        }
+        finally
+        {
+            CheckUpdateButton.IsEnabled = true;
+        }
+    }
+
+    private async void DownloadAndUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_latestUpdateResult is null || !_latestUpdateResult.HasUpdate || _latestUpdateResult.DownloadAsset is null)
+            return;
+
+        if (!UpdateService.CanSelfUpdateCurrentProcess(out string currentExePath))
+        {
+            var openRes = MessageBox.Show(
+                this,
+                "当前进程以开发托管模式运行，不支持自动覆盖程序文件。是否打开 GitHub Release 页面手动下载最新版本？",
+                "更新提示",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Information);
+            if (openRes == MessageBoxResult.Yes)
+                OpenUrl(_latestUpdateResult.ReleasePageUrl);
+            return;
+        }
+
+        var confirm = MessageBox.Show(
+            this,
+            $"确认将 GlassDock 从 {_latestUpdateResult.CurrentVersion} 更新到 {_latestUpdateResult.LatestVersion} 吗？\n\n下载完成后程序将自动重启并替换为最新版本。",
+            "确认更新 GlassDock",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+
+        if (confirm != MessageBoxResult.Yes)
+            return;
+
+        CheckUpdateButton.IsEnabled = false;
+        DownloadAndUpdateButton.IsEnabled = false;
+        UpdateProgressPanel.Visibility = Visibility.Visible;
+        UpdateProgressBar.Value = 0;
+        UpdateProgressLabel.Text = $"正在下载 {_latestUpdateResult.DownloadAsset.Name}...";
+
+        try
+        {
+            var progress = new Progress<double>(ratio =>
+            {
+                UpdateProgressBar.Value = Math.Round(ratio * 100, 1);
+                UpdateProgressLabel.Text = $"正在下载 {_latestUpdateResult.DownloadAsset.Name}... {(int)Math.Round(ratio * 100)}%";
+            });
+
+            var (ok, stagedExe, err) = await _controller.UpdateService.DownloadAndStageUpdateAsync(_latestUpdateResult.DownloadAsset, progress);
+            if (!ok || string.IsNullOrWhiteSpace(stagedExe))
+            {
+                MessageBox.Show(this, err ?? "下载更新失败。", "更新失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            UpdateProgressLabel.Text = "下载完成，正在准备替换并重启 GlassDock...";
+            if (!UpdateService.LaunchSelfReplaceAndRestart(currentExePath, stagedExe, out string? launchErr))
+            {
+                MessageBox.Show(this, $"无法启动更新替换程序：{launchErr}", "更新失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            _controller.Dispose();
+            Application.Current?.Shutdown();
+        }
+        finally
+        {
+            CheckUpdateButton.IsEnabled = true;
+            DownloadAndUpdateButton.IsEnabled = true;
+        }
+    }
+
+    private void OpenLatestReleasePage_Click(object sender, RoutedEventArgs e)
+    {
+        OpenUrl(_latestUpdateResult?.ReleasePageUrl ?? $"{UpdateService.RepoWebUrl}/releases/latest");
+    }
+
+    private void DismissUpdateChoice_Click(object sender, RoutedEventArgs e)
+    {
+        UpdateChoiceButtonsPanel.Visibility = Visibility.Collapsed;
+        UpdateStatusSubText.Text = "你已选择暂不更新，随时可再次点击【立即检查更新】。";
+    }
+
+    private void OpenGitHubRepo_Click(object sender, RoutedEventArgs e) => OpenUrl(UpdateService.RepoWebUrl);
+    private void OpenGitHubReleases_Click(object sender, RoutedEventArgs e) => OpenUrl($"{UpdateService.RepoWebUrl}/releases");
+
+    private static void OpenUrl(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch { }
     }
 
     // ==================== HELPERS ====================

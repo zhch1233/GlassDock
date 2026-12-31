@@ -25,12 +25,10 @@
                 <!-- App Brand Header -->
                 <StackPanel DockPanel.Dock="Top" Margin="6,0,6,18">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Width="28" Height="28" CornerRadius="8" Background="#2563EB" Margin="0,0,9,0">
-                            <TextBlock Text="❖" FontSize="15" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <StackPanel>
+                        <Image x:Name="SidebarAppIcon" Width="32" Height="32" Margin="0,0,10,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="GlassDock" FontSize="18" FontWeight="Bold" Foreground="#FFFFFF"/>
-                            <TextBlock Text="Windows 原生透明工具栏" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}"/>
+                            <TextBlock x:Name="SidebarVersionText" Text="Windows 原生透明工具栏" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}"/>
                         </StackPanel>
                     </StackPanel>
                     <Border x:Name="ModeStatusBadge"
@@ -57,6 +55,7 @@
                     <RadioButton x:Name="NavFrequent" Content="🔥  常用自动读取" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
                     <RadioButton x:Name="NavProfiles" Content="🚀  多方案有序启动" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
                     <RadioButton x:Name="NavStartup" Content="🔍  开机自启扫描" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
+                    <RadioButton x:Name="NavUpdates" Content="🔄  检查更新与关于" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
                 </StackPanel>
 
                 <!-- Bottom Quick Actions -->
@@ -162,16 +161,17 @@
 
                                 <CheckBox x:Name="AvoidTaskbarCheck"
                                           Style="{StaticResource PillToggleStyle}"
-                                          Content="自动避开 Windows 原生任务栏（兼容任务栏位于上下左右及副屏）"
                                           Margin="0,0,0,10"
                                           Checked="LiveSetting_Changed"
-                                          Unchecked="LiveSetting_Changed"/>
+                                          Unchecked="LiveSetting_Changed">
+                                    <TextBlock Text="自动避开 Windows 原生任务栏（兼容上下左右及副屏）" TextWrapping="Wrap"/>
+                                </CheckBox>
 
                                 <Grid Margin="50,0,0,10">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="140"/>
+                                        <ColumnDefinition Width="128"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="52"/>
+                                        <ColumnDefinition Width="50"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="与任务栏额外间距" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" VerticalAlignment="Center"/>
                                     <Slider x:Name="TaskbarGapSlider" Grid.Column="1" Minimum="0" Maximum="32" Value="8" VerticalAlignment="Center" ValueChanged="LiveSlider_ValueChanged"/>
@@ -180,17 +180,19 @@
 
                                 <CheckBox x:Name="AlwaysShowDockCheck"
                                           Style="{StaticResource PillToggleStyle}"
-                                          Content="常态显示工具栏（工作模式下持续保持显示，不自动隐藏；游戏模式仍强制隐藏）"
                                           Margin="0,0,0,10"
                                           Checked="AlwaysShowDockCheck_Changed"
-                                          Unchecked="AlwaysShowDockCheck_Changed"/>
+                                          Unchecked="AlwaysShowDockCheck_Changed">
+                                    <TextBlock Text="常态显示工具栏（工作模式下持续显示；游戏模式仍强制隐藏）" TextWrapping="Wrap"/>
+                                </CheckBox>
 
                                 <CheckBox x:Name="AdaptiveEdgeCheck"
                                           Style="{StaticResource PillToggleStyle}"
-                                          Content="开启出现地区自适应（鼠标滑到任意上/下/左/右边缘或副屏即自动唤出）"
                                           Margin="0,0,0,8"
                                           Checked="LiveSetting_Changed"
-                                          Unchecked="LiveSetting_Changed"/>
+                                          Unchecked="LiveSetting_Changed">
+                                    <TextBlock Text="开启出现地区自适应（鼠标滑至任意四边或副屏自动唤出）" TextWrapping="Wrap"/>
+                                </CheckBox>
 
                                 <CheckBox x:Name="AdaptiveFollowCursorCheck"
                                           Margin="50,0,0,0"
@@ -209,10 +211,10 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <StackPanel>
+                                <StackPanel Margin="0,0,14,0">
                                     <TextBlock Text="工具栏美术风格与标准化主题工坊 (.gtheme.json)" FontSize="15" FontWeight="SemiBold"/>
-                                    <TextBlock Text="内置 5 套标准化主题，支持实时可视化调色、保存自定义主题及导入/导出规范 JSON 主题文件。"
-                                               Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,2,0,0"/>
+                                    <TextBlock Text="内置 5 套标准化主题，支持实时可视化调色、保存自定义主题与导入/导出规范文件。"
+                                               Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                     <Button Content="📥 导入主题" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,0" Click="ImportTheme_Click"/>
@@ -1136,6 +1138,134 @@
                     <Button Content="📂 打开程序所在文件夹" Style="{StaticResource FlatButtonStyle}" Click="OpenStartupFolder_Click"/>
                 </StackPanel>
             </Grid>
+
+            <!-- ==================== PAGE 8: GITHUB UPDATES & ABOUT ==================== -->
+            <ScrollViewer x:Name="PageUpdates" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <TextBlock Text="检查更新与关于 GlassDock" FontSize="21" FontWeight="Bold" Margin="0,0,0,4"/>
+                    <TextBlock Text="实时对比 GitHub 仓库最新发布的 Release 版本，由你自由查看更新日志并决定是否立即更新。"
+                               Foreground="{StaticResource TextSecondaryBrush}" FontSize="12.5" Margin="0,0,0,16"/>
+
+                    <!-- App Identity & Current Version Card -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <Image x:Name="AboutAppIcon" Width="68" Height="68" Margin="0,0,18,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="GlassDock" FontSize="20" FontWeight="Bold"/>
+                                    <Border Background="#20385A" BorderBrush="#4DA3FF" BorderThickness="1" CornerRadius="6" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="AboutCurrentVersionText" Text="v1.3.0" FontSize="12" FontWeight="SemiBold" Foreground="#8EC5FF"/>
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Text="Windows 10 / 11 原生 macOS 风格透明扁平悬浮工具栏与多方案工作区启动器"
+                                           Foreground="{StaticResource TextSecondaryBrush}" FontSize="12.5" Margin="0,4,0,6"/>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="🌐 打开 GitHub 仓库" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="OpenGitHubRepo_Click"/>
+                                    <Button Content="📋 查看所有历史版本" Style="{StaticResource FlatButtonStyle}" Click="OpenGitHubReleases_Click"/>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                <Button x:Name="CheckUpdateButton"
+                                        Content="🔍 立即检查更新"
+                                        Style="{StaticResource AccentButtonStyle}"
+                                        Padding="16,9"
+                                        Click="CheckUpdate_Click"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Update Settings Card -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <StackPanel>
+                            <TextBlock Text="更新偏好设置" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                            <CheckBox x:Name="AutoCheckUpdatesCheck"
+                                      Style="{StaticResource PillToggleStyle}"
+                                      Content="启动 GlassDock 时自动静默检查 GitHub 最新版本（仅托盘提醒，绝不强制自动安装）"
+                                      Checked="LiveSetting_Changed"
+                                      Unchecked="LiveSetting_Changed"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Live Check Status & Release Notes Card -->
+                    <Border x:Name="UpdateResultCard" Style="{StaticResource SettingsCardStyle}">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock x:Name="UpdateStatusTitle" Text="点击上方【立即检查更新】获取 GitHub 最新版本" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="UpdateStatusSubText" Text="更新来源：https://github.com/zhch1233/GlassDock/releases/latest"
+                                               Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <Border x:Name="LatestVersionBadge"
+                                        Grid.Column="1"
+                                        Background="#1E3A2F"
+                                        BorderBrush="#3CD070"
+                                        BorderThickness="1"
+                                        CornerRadius="7"
+                                        Padding="10,5"
+                                        VerticalAlignment="Center"
+                                        Visibility="Collapsed">
+                                    <TextBlock x:Name="LatestVersionBadgeText" Text="最新：v1.3.0" FontWeight="SemiBold" Foreground="#6EE7A0" FontSize="12"/>
+                                </Border>
+                            </Grid>
+
+                            <!-- Release Notes Box -->
+                            <Border x:Name="ReleaseNotesContainer"
+                                    Background="#131822"
+                                    BorderBrush="#2C364A"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="12"
+                                    Margin="0,4,0,12"
+                                    Visibility="Collapsed">
+                                <StackPanel>
+                                    <TextBlock Text="版本更新说明 (Release Notes)" Foreground="#8EC5FF" FontWeight="SemiBold" FontSize="12.5" Margin="0,0,0,6"/>
+                                    <ScrollViewer MaxHeight="200" VerticalScrollBarVisibility="Auto">
+                                        <TextBlock x:Name="ReleaseNotesBox"
+                                                   TextWrapping="Wrap"
+                                                   LineHeight="21"
+                                                   Foreground="#DCE4F5"
+                                                   FontSize="12.5"/>
+                                    </ScrollViewer>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Download Progress Bar -->
+                            <StackPanel x:Name="UpdateProgressPanel" Visibility="Collapsed" Margin="0,0,0,12">
+                                <TextBlock x:Name="UpdateProgressLabel" Text="正在下载更新包..." FontSize="12" Foreground="#8EC5FF" Margin="0,0,0,4"/>
+                                <ProgressBar x:Name="UpdateProgressBar" Height="8" Minimum="0" Maximum="100" Value="0" Foreground="#4DA3FF" Background="#242C3D"/>
+                            </StackPanel>
+
+                            <!-- User Choice Actions when Update Available -->
+                            <StackPanel x:Name="UpdateChoiceButtonsPanel" Orientation="Horizontal" Visibility="Collapsed">
+                                <Button x:Name="DownloadAndUpdateButton"
+                                        Content="⬇ 立即下载并更新到最新版"
+                                        Style="{StaticResource AccentButtonStyle}"
+                                        Margin="0,0,10,0"
+                                        Click="DownloadAndUpdate_Click"/>
+                                <Button Content="🌐 前往 GitHub 手动下载"
+                                        Style="{StaticResource FlatButtonStyle}"
+                                        Margin="0,0,10,0"
+                                        Click="OpenLatestReleasePage_Click"/>
+                                <Button Content="暂不更新"
+                                        Style="{StaticResource FlatButtonStyle}"
+                                        Click="DismissUpdateChoice_Click"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
         </Grid>
     </Grid>
 </Window>

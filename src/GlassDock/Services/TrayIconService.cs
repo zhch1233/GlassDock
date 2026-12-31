@@ -17,6 +17,7 @@ public sealed class TrayIconService : IDisposable
     private bool _disposed;
 
     public event Action? OpenSettingsRequested;
+    public event Action? OpenUpdatesRequested;
     public event Action? ToggleDockVisibilityRequested;
     public event Action<bool>? ToggleAlwaysShowRequested;
     public event Action<AppMode>? SwitchModeRequested;
@@ -119,6 +120,10 @@ public sealed class TrayIconService : IDisposable
         settingsItem.Click += (_, _) => OpenSettingsRequested?.Invoke();
         menu.Items.Add(settingsItem);
 
+        var updateItem = new ToolStripMenuItem("检查更新 (GitHub)...");
+        updateItem.Click += (_, _) => OpenUpdatesRequested?.Invoke();
+        menu.Items.Add(updateItem);
+
         menu.Items.Add(new ToolStripSeparator());
 
         var exitItem = new ToolStripMenuItem("退出 GlassDock");
@@ -147,36 +152,50 @@ public sealed class TrayIconService : IDisposable
         using var bmp = new Bitmap(32, 32);
         using var g = Graphics.FromImage(bmp);
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
         g.Clear(Color.Transparent);
 
-        var bgColor = isGameMode
-            ? Color.FromArgb(235, 118, 75, 162) // Purple/Muted for Game Mode
-            : Color.FromArgb(240, 38, 132, 255); // macOS glass blue for Work Mode
+        bool drewEmbedded = false;
+        try
+        {
+            var res = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/Assets/GlassDock.png", UriKind.Absolute));
+            if (res?.Stream is not null)
+            {
+                using var stream = res.Stream;
+                using var srcImg = Image.FromStream(stream);
+                g.DrawImage(srcImg, new Rectangle(0, 0, 32, 32));
+                drewEmbedded = true;
+            }
+        }
+        catch
+        {
+            drewEmbedded = false;
+        }
 
-        using var bgBrush = new SolidBrush(bgColor);
-        using var borderPen = new Pen(Color.FromArgb(220, 255, 255, 255), 1.8f);
-        using var path = CreateRoundedRect(new RectangleF(2, 2, 28, 28), 8f);
-        g.FillPath(bgBrush, path);
-        g.DrawPath(borderPen, path);
+        if (!drewEmbedded)
+        {
+            var bgColor = isGameMode
+                ? Color.FromArgb(235, 118, 75, 162)
+                : Color.FromArgb(240, 38, 132, 255);
 
-        // Draw mini dock bar inside icon
-        using var pillBrush = new SolidBrush(Color.FromArgb(235, 255, 255, 255));
-        using var pillPath = CreateRoundedRect(new RectangleF(6, 20, 20, 5), 2.5f);
-        g.FillPath(pillBrush, pillPath);
+            using var bgBrush = new SolidBrush(bgColor);
+            using var borderPen = new Pen(Color.FromArgb(220, 255, 255, 255), 1.8f);
+            using var path = CreateRoundedRect(new RectangleF(2, 2, 28, 28), 8f);
+            g.FillPath(bgBrush, path);
+            g.DrawPath(borderPen, path);
+
+            using var pillBrush = new SolidBrush(Color.FromArgb(235, 255, 255, 255));
+            using var pillPath = CreateRoundedRect(new RectangleF(6, 20, 20, 5), 2.5f);
+            g.FillPath(pillBrush, pillPath);
+        }
 
         if (isGameMode)
         {
-            // Small amber dot indicating Game Mode silent tray
-            using var dotBrush = new SolidBrush(Color.FromArgb(255, 255, 210, 80));
-            g.FillEllipse(dotBrush, 12, 8, 8, 8);
-        }
-        else
-        {
-            // Three mini dock app dots
-            using var dotBrush = new SolidBrush(Color.FromArgb(230, 255, 255, 255));
-            g.FillEllipse(dotBrush, 8, 10, 4, 4);
-            g.FillEllipse(dotBrush, 14, 10, 4, 4);
-            g.FillEllipse(dotBrush, 20, 10, 4, 4);
+            // Amber pause/silent badge in bottom-right corner indicating Game Mode
+            using var halo = new SolidBrush(Color.FromArgb(235, 18, 22, 32));
+            using var dotBrush = new SolidBrush(Color.FromArgb(255, 245, 183, 66));
+            g.FillEllipse(halo, 18, 18, 13, 13);
+            g.FillEllipse(dotBrush, 20, 20, 9, 9);
         }
 
         IntPtr hIcon = bmp.GetHicon();

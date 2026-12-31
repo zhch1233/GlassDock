@@ -40,14 +40,15 @@ public partial class App : Application
 
         bool startedViaAutostart = e.Args.Any(a => a.Equals("--autostart", StringComparison.OrdinalIgnoreCase));
         bool openSettingsOnStart = e.Args.Any(a => a.Equals("--settings", StringComparison.OrdinalIgnoreCase));
+        bool openUpdatesOnStart = e.Args.Any(a => a.Equals("--updates", StringComparison.OrdinalIgnoreCase));
         bool skipFirstRun = e.Args.Any(a => a.Equals("--skip-firstrun", StringComparison.OrdinalIgnoreCase));
 
         _controller = new DockController();
         await _controller.InitializeAsync(startedViaAutostart, skipFirstRun);
 
-        if (openSettingsOnStart)
+        if (openSettingsOnStart || openUpdatesOnStart)
         {
-            _controller.OpenSettingsWindow();
+            _controller.OpenSettingsWindow(openUpdatesTab: openUpdatesOnStart);
         }
     }
 

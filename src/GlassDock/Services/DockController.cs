@@ -31,6 +31,7 @@ public sealed class DockController : IDisposable
 
     public AppSettings CurrentSettings { get; private set; }
     public ThemeService ThemeService { get; }
+    public UpdateService UpdateService { get; }
     public GlobalTriggerService TriggerService { get; }
     public AutoStartService AutoStartService { get; }
     public StartupScannerService StartupScannerService { get; }
@@ -47,6 +48,7 @@ public sealed class DockController : IDisposable
     {
         _settingsService = new SettingsService();
         ThemeService = new ThemeService();
+        UpdateService = new UpdateService();
         _iconService = new IconService();
         _fullscreenDetector = new FullscreenDetector();
         _edgeHoverService = new EdgeHoverService();
@@ -100,7 +102,12 @@ public sealed class DockController : IDisposable
 
         _trayService.OpenSettingsRequested += () =>
         {
-            Application.Current?.Dispatcher.BeginInvoke(OpenSettingsWindow);
+            Application.Current?.Dispatcher.BeginInvoke(() => OpenSettingsWindow());
+        };
+
+        _trayService.OpenUpdatesRequested += () =>
+        {
+            Application.Current?.Dispatcher.BeginInvoke(() => OpenSettingsWindow(openUpdatesTab: true));
         };
 
         _trayService.ToggleDockVisibilityRequested += () =>
@@ -162,6 +169,30 @@ public sealed class DockController : IDisposable
         {
             _ = ExecuteAutoStartupProfilesAsync();
         }
+
+        // Silent background update check against GitHub latest release (notifies only, never forces update)
+        if (CurrentSettings.AutoCheckUpdatesOnStartup)
+        {
+            _ = CheckUpdatesSilentlyAsync();
+        }
+    }
+
+    private async Task CheckUpdatesSilentlyAsync()
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5));
+            if (_disposed) return;
+
+            var res = await UpdateService.CheckForUpdatesAsync();
+            if (!_disposed && res.Success && res.HasUpdate)
+            {
+                _trayService.ShowBalloon(
+                    $"GlassDock 发现新版本 {res.LatestVersion}",
+                    $"当前版本 {res.CurrentVersion}，请打开【设置 → 检查更新】查看更新说明并决定是否更新。");
+            }
+        }
+        catch { }
     }
 
     private void PromptAutoStartOnFirstRun()
@@ -291,19 +322,21 @@ public sealed class DockController : IDisposable
         }
     }
 
-    public void OpenSettingsWindow()
+    public void OpenSettingsWindow(bool openUpdatesTab = false)
     {
         if (_settingsWindow is not null && _settingsWindow.IsLoaded)
         {
             if (_settingsWindow.WindowState == WindowState.Minimized)
                 _settingsWindow.WindowState = WindowState.Normal;
+            if (openUpdatesTab)
+                _settingsWindow.NavigateToUpdatesTab();
             _settingsWindow.Activate();
             _settingsWindow.Topmost = true;
             _settingsWindow.Topmost = false;
             return;
         }
 
-        _settingsWindow = new SettingsWindow(this);
+        _settingsWindow = new SettingsWindow(this, openUpdatesTab);
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Show();
         _settingsWindow.Activate();
@@ -487,7 +520,7 @@ public sealed class DockController : IDisposable
         };
 
         win.FilesDroppedOnDock += HandleFilesDropped;
-        win.OpenSettingsRequested += OpenSettingsWindow;
+        win.OpenSettingsRequested += () => OpenSettingsWindow();
         win.EnterGameModeRequested += () => SwitchMode(AppMode.Game);
         win.ToggleAlwaysShowRequested += SetAlwaysShowDock;
 

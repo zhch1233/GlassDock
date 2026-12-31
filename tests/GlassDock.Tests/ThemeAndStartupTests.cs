@@ -170,4 +170,55 @@ public sealed class ThemeAndStartupTests
         var apps = scanner.Scan();
         Assert.NotNull(apps);
     }
+
+    [Theory]
+    [InlineData("1.2.0", "v1.3.0", true)]
+    [InlineData("1.2.0", "v1.2.1", true)]
+    [InlineData("1.2.0", "v2.0.0", true)]
+    [InlineData("1.3.0", "v1.3.0", false)]
+    [InlineData("1.3.0", "v1.2.9", false)]
+    [InlineData("v1.2.0", "1.2.0", false)]
+    public void UpdateService_ComparesSemanticVersionsAccurately(string current, string latest, bool expectedNewer)
+    {
+        Assert.Equal(expectedNewer, UpdateService.IsNewerVersion(current, latest));
+    }
+
+    [Fact]
+    public void UpdateService_ParsesGitHubReleaseJsonAndPicksWindowsAsset()
+    {
+        const string sampleJson = """
+            {
+              "tag_name": "v1.4.0",
+              "name": "GlassDock v1.4.0",
+              "body": "### 新增功能\n- 支持检查更新",
+              "html_url": "https://github.com/zhch1233/GlassDock/releases/tag/v1.4.0",
+              "published_at": "2027-01-01T00:00:00Z",
+              "assets": [
+                {
+                  "name": "checksums.txt",
+                  "browser_download_url": "https://example.com/checksums.txt",
+                  "size": 128
+                },
+                {
+                  "name": "GlassDock-v1.4.0-win-x64.zip",
+                  "browser_download_url": "https://example.com/GlassDock-v1.4.0-win-x64.zip",
+                  "size": 195000
+                }
+              ]
+            }
+            """;
+
+        var result = UpdateService.ParseGitHubReleaseJson(sampleJson, "1.3.0");
+        Assert.True(result.Success);
+        Assert.True(result.HasUpdate);
+        Assert.Equal("v1.3.0", result.CurrentVersion);
+        Assert.Equal("v1.4.0", result.LatestVersion);
+        Assert.NotNull(result.DownloadAsset);
+        Assert.Equal("GlassDock-v1.4.0-win-x64.zip", result.DownloadAsset!.Name);
+        Assert.Equal(195000, result.DownloadAsset.SizeBytes);
+
+        var same = UpdateService.ParseGitHubReleaseJson(sampleJson, "1.4.0");
+        Assert.True(same.Success);
+        Assert.False(same.HasUpdate);
+    }
 }

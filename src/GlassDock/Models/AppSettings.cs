@@ -122,6 +122,7 @@ public sealed class AppSettings
     // System integration
     public bool AutoStartWithWindows { get; set; } = false;
     public bool StartMinimizedToTray { get; set; } = false;
+    public bool AutoCheckUpdatesOnStartup { get; set; } = true;
 
     // Auto-read frequent items
     public bool EnableFrequentItems { get; set; } = true;
@@ -296,6 +297,7 @@ public sealed class AppSettings
         AutoHideDelayMs = AutoHideDelayMs,
         AutoStartWithWindows = AutoStartWithWindows,
         StartMinimizedToTray = StartMinimizedToTray,
+        AutoCheckUpdatesOnStartup = AutoCheckUpdatesOnStartup,
         EnableFrequentItems = EnableFrequentItems,
         FrequentMaxCount = FrequentMaxCount,
         FrequentIncludeApps = FrequentIncludeApps,
