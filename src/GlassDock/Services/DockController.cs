@@ -26,6 +26,7 @@ public sealed class DockController : IDisposable
     private readonly HashSet<string> _runningProfiles = new(StringComparer.OrdinalIgnoreCase);
     private SettingsWindow? _settingsWindow;
     private List<FrequentItem> _cachedFrequentItems = [];
+    private bool _activeSummonPersisting;
     private bool _disposed;
 
     public AppSettings CurrentSettings { get; private set; }
@@ -33,11 +34,14 @@ public sealed class DockController : IDisposable
     public GlobalTriggerService TriggerService { get; }
     public AutoStartService AutoStartService { get; }
     public StartupScannerService StartupScannerService { get; }
+    public InstalledAppsScannerService InstalledAppsService { get; }
     public FrequentItemsService FrequentItemsService { get; }
     public ItemLauncherService LauncherService { get; }
 
     public bool IsAlwaysVisible =>
         CurrentSettings.AlwaysShowDock || CurrentSettings.SummonMode == SummonMode.AlwaysVisible;
+
+    private bool IsEffectivelyPersistent => IsAlwaysVisible || _activeSummonPersisting;
 
     public DockController()
     {
@@ -50,6 +54,7 @@ public sealed class DockController : IDisposable
         TriggerService = new GlobalTriggerService();
         AutoStartService = new AutoStartService();
         StartupScannerService = new StartupScannerService();
+        InstalledAppsService = new InstalledAppsScannerService();
         FrequentItemsService = new FrequentItemsService();
         LauncherService = new ItemLauncherService(FrequentItemsService);
         _profileLauncher = new ProfileLauncherService(LauncherService);
@@ -76,6 +81,11 @@ public sealed class DockController : IDisposable
         TriggerService.TriggerActivated += () =>
         {
             Application.Current?.Dispatcher.BeginInvoke(OnActiveTriggerActivated);
+        };
+
+        TriggerService.AlwaysShowTriggerActivated += () =>
+        {
+            Application.Current?.Dispatcher.BeginInvoke(OnAlwaysShowTriggerActivated);
         };
 
         _edgeHoverService.ConfiguredDockEdgeHovered += dockId =>
@@ -204,6 +214,7 @@ public sealed class DockController : IDisposable
 
     public void SetAlwaysShowDock(bool alwaysShow)
     {
+        _activeSummonPersisting = false;
         CurrentSettings.AlwaysShowDock = alwaysShow;
         if (!alwaysShow && CurrentSettings.SummonMode == SummonMode.AlwaysVisible)
         {
@@ -211,6 +222,28 @@ public sealed class DockController : IDisposable
         }
         ApplyUpdatedSettings(CurrentSettings, persist: true);
         _settingsWindow?.SyncExternalSettings(CurrentSettings);
+    }
+
+    private void OnAlwaysShowTriggerActivated()
+    {
+        if (CurrentSettings.Mode == AppMode.Game)
+            return;
+
+        bool nextState = !IsEffectivelyPersistent;
+        SetAlwaysShowDock(nextState);
+
+        if (nextState)
+        {
+            ShowAllDocksIfAllowed(wasExplicitlySummoned: true);
+        }
+        else
+        {
+            foreach (var win in _dockWindows.Values)
+            {
+                win.IsAutoHideEnabled = true;
+                win.HideDockAnimated();
+            }
+        }
     }
 
     public void ApplyUpdatedSettings(AppSettings updated, bool persist = true)
@@ -247,6 +280,7 @@ public sealed class DockController : IDisposable
 
         if (mode == AppMode.Game)
         {
+            _activeSummonPersisting = false;
             HideAllDocksImmediate();
             _trayService.ShowBalloon("GlassDock 已切换至游戏模式", "所有工具栏已静默隐藏在托盘，不会以任何方式自由唤出。");
         }
@@ -535,13 +569,21 @@ public sealed class DockController : IDisposable
         if (!FullscreenDetector.CanShowDock(CurrentSettings, fgState))
             return;
 
+        bool autoPersist = CurrentSettings.PersistOnActiveSummon;
+
         // If adaptive mode is ON in single-dock mode, summon near whichever edge is closest to the cursor!
         if (CurrentSettings.EnableAdaptiveEdgeSummon && !CurrentSettings.EnableMultiDock &&
             _dockWindows.Values.FirstOrDefault() is { } primaryDock &&
             Win32Interop.GetCursorPos(out var pt))
         {
-            if (primaryDock.IsCurrentlyShown && !IsAlwaysVisible)
+            if (primaryDock.IsCurrentlyShown && (!IsAlwaysVisible || _activeSummonPersisting || autoPersist))
             {
+                _activeSummonPersisting = false;
+                if (autoPersist && CurrentSettings.AlwaysShowDock)
+                {
+                    SetAlwaysShowDock(false);
+                }
+                primaryDock.IsAutoHideEnabled = !IsAlwaysVisible;
                 primaryDock.HideDockAnimated();
                 return;
             }
@@ -550,7 +592,45 @@ public sealed class DockController : IDisposable
             var nearest = DockGeometryHelper.DetectNearestEdge(pt.X, pt.Y, monitors, CurrentSettings.Position);
             primaryDock.RelocateAdaptively(nearest, CurrentSettings.AdaptiveFollowCursorPosition);
             bool topMost = FullscreenDetector.ShouldUseTopMost(CurrentSettings, fgState, wasExplicitlySummoned: true);
-            primaryDock.ShowDock(topMost, startAutoHideCountdown: true, initialGraceMs: 3500);
+            if (autoPersist)
+            {
+                _activeSummonPersisting = true;
+                primaryDock.IsAutoHideEnabled = false;
+                primaryDock.ShowDock(topMost, startAutoHideCountdown: false);
+            }
+            else
+            {
+                primaryDock.ShowDock(topMost, startAutoHideCountdown: !IsAlwaysVisible, initialGraceMs: 3500);
+            }
+            return;
+        }
+
+        if (autoPersist)
+        {
+            bool anyShown = _dockWindows.Values.Any(w => w.IsCurrentlyShown);
+            if (anyShown)
+            {
+                _activeSummonPersisting = false;
+                if (CurrentSettings.AlwaysShowDock)
+                {
+                    SetAlwaysShowDock(false);
+                }
+                foreach (var w in _dockWindows.Values)
+                {
+                    w.IsAutoHideEnabled = !IsAlwaysVisible;
+                    w.HideDockAnimated();
+                }
+            }
+            else
+            {
+                _activeSummonPersisting = true;
+                bool topMost = FullscreenDetector.ShouldUseTopMost(CurrentSettings, fgState, wasExplicitlySummoned: true);
+                foreach (var w in _dockWindows.Values)
+                {
+                    w.IsAutoHideEnabled = false;
+                    w.ShowDock(topMost, startAutoHideCountdown: false);
+                }
+            }
             return;
         }
 
@@ -619,7 +699,7 @@ public sealed class DockController : IDisposable
         bool topMost = FullscreenDetector.ShouldUseTopMost(
             CurrentSettings,
             fgState,
-            wasExplicitlySummoned: !IsAlwaysVisible);
+            wasExplicitlySummoned: !IsEffectivelyPersistent);
 
         foreach (var win in _dockWindows.Values)
         {
@@ -627,8 +707,9 @@ public sealed class DockController : IDisposable
             {
                 win.ApplyTopMostState(topMost);
             }
-            else if (IsAlwaysVisible)
+            else if (IsEffectivelyPersistent)
             {
+                win.IsAutoHideEnabled = false;
                 win.ShowDock(topMost, startAutoHideCountdown: false);
             }
         }
@@ -643,10 +724,11 @@ public sealed class DockController : IDisposable
             return;
 
         bool topMost = FullscreenDetector.ShouldUseTopMost(CurrentSettings, fgState, wasExplicitlySummoned);
-        bool autoHide = !IsAlwaysVisible;
+        bool autoHide = !IsEffectivelyPersistent;
 
         foreach (var win in _dockWindows.Values)
         {
+            win.IsAutoHideEnabled = autoHide;
             win.ShowDock(topMost, startAutoHideCountdown: autoHide, initialGraceMs: initialGraceMs);
         }
     }

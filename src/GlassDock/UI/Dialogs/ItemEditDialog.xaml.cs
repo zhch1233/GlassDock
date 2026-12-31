@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using GlassDock.Models;
 using GlassDock.Native;
+using GlassDock.Services;
 using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 
@@ -11,14 +12,17 @@ namespace GlassDock.UI.Dialogs;
 public partial class ItemEditDialog : Window
 {
     private readonly bool _isProfileMode;
+    private readonly DockController? _controller;
 
     public DockItem? ResultDockItem { get; private set; }
     public ProfileLaunchItem? ResultProfileItem { get; private set; }
 
-    public ItemEditDialog(DockItem? existing = null)
+    public ItemEditDialog(DockItem? existing = null, DockController? controller = null)
     {
         InitializeComponent();
         _isProfileMode = false;
+        _controller = controller;
+        QuickPickersBar.Visibility = controller is not null ? Visibility.Visible : Visibility.Collapsed;
         HeaderTitle.Text = existing is null ? "添加工具栏快捷项目" : "编辑工具栏快捷项目";
         CustomIconPanel.Visibility = Visibility.Visible;
         ProfileOptionsCard.Visibility = Visibility.Collapsed;
@@ -31,10 +35,12 @@ public partial class ItemEditDialog : Window
         SourceInitialized += (_, _) => WindowBackdropHelper.ApplyModernSettingsBackdrop(this);
     }
 
-    public ItemEditDialog(ProfileLaunchItem? existing, int suggestedOrder)
+    public ItemEditDialog(ProfileLaunchItem? existing, int suggestedOrder, DockController? controller = null)
     {
         InitializeComponent();
         _isProfileMode = true;
+        _controller = controller;
+        QuickPickersBar.Visibility = controller is not null ? Visibility.Visible : Visibility.Collapsed;
         HeaderTitle.Text = existing is null ? "向启动方案添加项目" : "编辑方案启动项目";
         CustomIconPanel.Visibility = Visibility.Collapsed;
         ProfileOptionsCard.Visibility = Visibility.Visible;
@@ -148,6 +154,34 @@ public partial class ItemEditDialog : Window
             string folderName = Path.GetFileName(dlg.SelectedPath.TrimEnd('\\', '/'));
             NameBox.Text = string.IsNullOrWhiteSpace(folderName) ? dlg.SelectedPath : folderName;
             SelectKind(DockItemKind.Folder);
+        }
+    }
+
+    private void PickInstalledApp_Click(object sender, RoutedEventArgs e) => OpenQuickPicker(PickerInitialTab.InstalledApps);
+
+    private void PickFrequentItem_Click(object sender, RoutedEventArgs e) => OpenQuickPicker(PickerInitialTab.FrequentItems);
+
+    private void OpenQuickPicker(PickerInitialTab initialTab)
+    {
+        if (_controller is null) return;
+        var dlg = new QuickSourcePickerDialog(
+            _controller.InstalledAppsService,
+            _controller.FrequentItemsService,
+            _controller.CurrentSettings,
+            initialTab,
+            allowMultiSelect: false)
+        {
+            Owner = this
+        };
+
+        if (dlg.ShowDialog() == true && dlg.SelectedItems.Count > 0)
+        {
+            var picked = dlg.SelectedItems[0];
+            TargetPathBox.Text = picked.TargetPath;
+            NameBox.Text = picked.Name;
+            ArgsBox.Text = picked.Arguments;
+            WorkDirBox.Text = picked.WorkingDirectory;
+            SelectKind(picked.Kind);
         }
     }
 

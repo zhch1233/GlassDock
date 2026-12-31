@@ -37,6 +37,34 @@
                 <Setter Property="FontFamily" Value="Microsoft YaHei UI, Segoe UI"/>
             </Style>
 
+            <!-- Sleek Dark Glass ToolTip (prevents invisible light-text-on-light-background) -->
+            <Style TargetType="ToolTip">
+                <Setter Property="Background" Value="#F2171D29"/>
+                <Setter Property="Foreground" Value="#F5F8FF"/>
+                <Setter Property="BorderBrush" Value="#55A0C8FF"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Padding" Value="10,7"/>
+                <Setter Property="FontFamily" Value="Microsoft YaHei UI, Segoe UI"/>
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="HasDropShadow" Value="True"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ToolTip">
+                            <Border Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="9"
+                                    Padding="{TemplateBinding Padding}">
+                                <Border.Effect>
+                                    <DropShadowEffect Color="#000000" BlurRadius="14" ShadowDepth="3" Opacity="0.45"/>
+                                </Border.Effect>
+                                <ContentPresenter/>
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
             <!-- Modern Flat Button -->
             <Style x:Key="FlatButtonStyle" TargetType="Button">
                 <Setter Property="Background" Value="#252D3E"/>

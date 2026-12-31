@@ -12,7 +12,7 @@
 
         <!-- Target Path -->
         <TextBlock Text="目标路径（应用 / 工具 / 文件 / 文件夹）" Foreground="#9BA6BE" FontSize="12" Margin="0,0,0,4"/>
-        <Grid Margin="0,0,0,10">
+        <Grid Margin="0,0,0,6">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
@@ -22,6 +22,12 @@
             <Button Content="选文件/应用" Grid.Column="1" Style="{StaticResource FlatButtonStyle}" Margin="6,0,0,0" Click="BrowseFile_Click"/>
             <Button Content="选文件夹" Grid.Column="2" Style="{StaticResource FlatButtonStyle}" Margin="6,0,0,0" Click="BrowseFolder_Click"/>
         </Grid>
+
+        <!-- Quick Pickers from PC Installed Apps or Frequent Items -->
+        <StackPanel x:Name="QuickPickersBar" Orientation="Horizontal" Margin="0,0,0,10">
+            <Button x:Name="PickInstalledAppButton" Content="📱 从本机应用列表拉取..." Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="PickInstalledApp_Click"/>
+            <Button x:Name="PickFrequentItemButton" Content="🔥 从最频繁项目选择..." Style="{StaticResource FlatButtonStyle}" Click="PickFrequentItem_Click"/>
+        </StackPanel>
 
         <!-- Display Name & Kind -->
         <Grid Margin="0,0,0,10">
@@ -103,7 +109,7 @@
                         <TextBox x:Name="DelayMsBox" Text="350"/>
                     </StackPanel>
                 </Grid>
-                <CheckBox x:Name="PinTopMostCheck" Content="启动后尝试保持窗口置顶悬浮 (HWND_TOPMOST)"/>
+                <CheckBox x:Name="PinTopMostCheck" Content="启动后尝试保持窗口置顶悬浮 (HWND__TOPMOST)"/>
             </StackPanel>
         </Border>
 

@@ -31,6 +31,7 @@ public partial class DockWindow : Window
     private bool _isContextMenuOpen;
     private bool _isCurrentlyShown;
     private bool _hasShownOnce;
+    private bool? _lastAppliedTopMost;
 
     public string DockId => _dockConfig.Id;
     public DockPosition ActivePosition => _activePosition;
@@ -127,9 +128,7 @@ public partial class DockWindow : Window
             return;
         }
 
-        bool orientationChanged =
-            (_activePosition is DockPosition.Left or DockPosition.Right) !=
-            (hit.Edge is DockPosition.Left or DockPosition.Right);
+        bool edgeChanged = _activePosition != hit.Edge;
 
         _isTemporarilyRelocated = true;
         _activeMonitorIndex = hit.MonitorIndex;
@@ -137,7 +136,7 @@ public partial class DockWindow : Window
         _activeAlignmentRatio = targetAlign;
 
         ApplyOrientation(_activePosition);
-        if (orientationChanged)
+        if (edgeChanged)
         {
             RebuildContents();
         }
@@ -166,8 +165,17 @@ public partial class DockWindow : Window
         RepositionToActiveEdge();
     }
 
-    public void ApplyTopMostState(bool topMost)
+    public void ApplyTopMostState(bool topMost, bool force = false)
     {
+        if (!force && _lastAppliedTopMost == topMost)
+            return;
+
+        // While user is hovering or viewing tooltips/context menu, avoid re-issuing HWND_TOPMOST
+        // so WPF tooltip popups and menus are never pushed behind the dock.
+        if (!force && (_isMouseInside || _isContextMenuOpen) && _lastAppliedTopMost == true && topMost)
+            return;
+
+        _lastAppliedTopMost = topMost;
         Topmost = topMost;
         if (IsLoaded)
         {
@@ -178,7 +186,6 @@ public partial class DockWindow : Window
     public void ShowDock(bool topMost, bool startAutoHideCountdown = true, int? initialGraceMs = null)
     {
         _autoHideTimer.Stop();
-        ApplyTopMostState(topMost);
 
         if (!_isCurrentlyShown || Visibility != Visibility.Visible)
         {
@@ -195,12 +202,14 @@ public partial class DockWindow : Window
                 Visibility = Visibility.Visible;
             }
 
+            ApplyTopMostState(topMost, force: true);
             UpdateLayout();
             RepositionToActiveEdge();
             AnimateEntrance();
         }
         else
         {
+            ApplyTopMostState(topMost, force: false);
             RepositionToActiveEdge();
             Opacity = _settings.Opacity;
         }
@@ -220,6 +229,7 @@ public partial class DockWindow : Window
         _autoHideTimer.Stop();
         _isCurrentlyShown = false;
         _isMouseInside = false;
+        _lastAppliedTopMost = null;
         BeginAnimation(OpacityProperty, null);
         SlideTransform.BeginAnimation(TranslateTransform.XProperty, null);
         SlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
@@ -511,8 +521,9 @@ public partial class DockWindow : Window
             Cursor = Cursors.Hand,
             RenderTransformOrigin = new Point(0.5, 0.5),
             RenderTransform = scale,
-            ToolTip = $"{item.Name}\n{item.TargetPath}"
+            ToolTip = CreateRichToolTip(item.Name, FormatKindDisplay(item.Kind), item.TargetPath)
         };
+        ConfigureToolTipTiming(tile);
 
         AttachHoverAnimation(tile, scale, hoverBg);
 
@@ -593,8 +604,9 @@ public partial class DockWindow : Window
             Cursor = Cursors.Hand,
             RenderTransformOrigin = new Point(0.5, 0.5),
             RenderTransform = scale,
-            ToolTip = $"[常用推荐 · {freq.KindDisplay}] {freq.Name}\n来源: {freq.Source}\n路径: {freq.TargetPath}"
+            ToolTip = CreateRichToolTip(freq.Name, $"常用推荐 · {freq.KindDisplay} · {freq.Source}", freq.TargetPath)
         };
+        ConfigureToolTipTiming(tile);
 
         AttachHoverAnimation(tile, scale, hoverBg);
 
@@ -677,8 +689,9 @@ public partial class DockWindow : Window
             Cursor = Cursors.Hand,
             RenderTransformOrigin = new Point(0.5, 0.5),
             RenderTransform = scale,
-            ToolTip = $"点击一键按顺序启动方案：{profile.Name} ({profile.Items.Count} 项)\n{profile.Description}"
+            ToolTip = CreateRichToolTip(profile.Name, $"一键有序启动方案（共 {profile.Items.Count} 项）", profile.Description)
         };
+        ConfigureToolTipTiming(pill);
 
         pill.MouseEnter += (_, _) =>
         {
@@ -710,7 +723,7 @@ public partial class DockWindow : Window
             Background = Brushes.Transparent,
             Margin = new Thickness(2),
             Cursor = Cursors.Hand,
-            ToolTip = tooltip,
+            ToolTip = CreateRichToolTip(tooltip, null, null),
             RenderTransformOrigin = new Point(0.5, 0.5),
             RenderTransform = scale,
             Child = new TextBlock
@@ -722,6 +735,7 @@ public partial class DockWindow : Window
                 VerticalAlignment = VerticalAlignment.Center
             }
         };
+        ConfigureToolTipTiming(btn);
 
         AttachHoverAnimation(btn, scale, hoverBg, zoomFactor: 1.12);
         btn.MouseLeftButtonUp += (_, e) =>
@@ -934,6 +948,75 @@ public partial class DockWindow : Window
             FilesDroppedOnDock?.Invoke(_dockConfig.Id, files);
         }
     }
+
+    private ToolTip CreateRichToolTip(string title, string? subtitle, string? detail)
+    {
+        var panel = new StackPanel { MaxWidth = 360 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = title,
+            FontWeight = FontWeights.SemiBold,
+            FontSize = 12.5,
+            Foreground = new SolidColorBrush(Color.FromRgb(245, 248, 255)),
+            TextWrapping = TextWrapping.Wrap
+        });
+
+        if (!string.IsNullOrWhiteSpace(subtitle))
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = subtitle,
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.FromRgb(126, 194, 255)),
+                Margin = new Thickness(0, 2, 0, 0),
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+
+        if (!string.IsNullOrWhiteSpace(detail))
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = detail,
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.FromRgb(166, 178, 200)),
+                Margin = new Thickness(0, 3, 0, 0),
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+
+        var placement = _activePosition switch
+        {
+            DockPosition.Top => System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            DockPosition.Left => System.Windows.Controls.Primitives.PlacementMode.Right,
+            DockPosition.Right => System.Windows.Controls.Primitives.PlacementMode.Left,
+            _ => System.Windows.Controls.Primitives.PlacementMode.Top
+        };
+
+        var tip = new ToolTip
+        {
+            Content = panel,
+            Placement = placement,
+            HorizontalOffset = _activePosition == DockPosition.Left ? 10 : (_activePosition == DockPosition.Right ? -10 : 0),
+            VerticalOffset = _activePosition == DockPosition.Bottom ? -10 : (_activePosition == DockPosition.Top ? 10 : 0)
+        };
+        return tip;
+    }
+
+    private static void ConfigureToolTipTiming(DependencyObject target)
+    {
+        ToolTipService.SetInitialShowDelay(target, 240);
+        ToolTipService.SetShowDuration(target, 12000);
+        ToolTipService.SetBetweenShowDelay(target, 120);
+    }
+
+    private static string FormatKindDisplay(DockItemKind kind) => kind switch
+    {
+        DockItemKind.Application => "应用程序",
+        DockItemKind.Folder => "文件夹",
+        DockItemKind.Tool => "常用工具",
+        _ => "文件"
+    };
 
     private static string Truncate(string text, int maxLen)
     {

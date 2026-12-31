@@ -116,4 +116,58 @@ public sealed class ThemeAndStartupTests
                 Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void SettingsPersistence_PreservesAlwaysShowTriggerAndPersistOnActiveSummon()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "GlassDockV4_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var svc = new SettingsService(tempDir);
+            var settings = AppSettings.CreateDefault();
+            settings.PersistOnActiveSummon = true;
+            settings.EnableAlwaysShowTrigger = true;
+            settings.AlwaysShowTrigger = new TriggerConfig
+            {
+                TriggerType = ActiveTriggerType.KeyCombo,
+                VirtualKeyCode = 0x50, // P
+                RequireCtrl = true,
+                RequireAlt = true
+            };
+
+            svc.Save(settings);
+            var loaded = svc.Load();
+
+            Assert.True(loaded.PersistOnActiveSummon);
+            Assert.True(loaded.EnableAlwaysShowTrigger);
+            Assert.Equal(ActiveTriggerType.KeyCombo, loaded.AlwaysShowTrigger.TriggerType);
+            Assert.Equal(0x50, loaded.AlwaysShowTrigger.VirtualKeyCode);
+            Assert.True(loaded.AlwaysShowTrigger.RequireCtrl);
+            Assert.True(loaded.AlwaysShowTrigger.RequireAlt);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void InstalledAppsScanner_ParsesDisplayIconAndFiltersNoiseShortcuts()
+    {
+        Assert.Equal(@"C:\Program Files\App\demo.exe", InstalledAppsScannerService.ExtractExeFromDisplayIcon("\"C:\\Program Files\\App\\demo.exe\",0"));
+        Assert.Equal(@"D:\Tools\tool.exe", InstalledAppsScannerService.ExtractExeFromDisplayIcon(@"D:\Tools\tool.exe,-101"));
+        Assert.Equal(string.Empty, InstalledAppsScannerService.ExtractExeFromDisplayIcon(@"C:\App\icon.ico"));
+
+        Assert.True(InstalledAppsScannerService.IsNoiseShortcutName("Uninstall MyApp"));
+        Assert.True(InstalledAppsScannerService.IsNoiseShortcutName("卸载 微信"));
+        Assert.True(InstalledAppsScannerService.IsNoiseShortcutName("ReadMe"));
+        Assert.False(InstalledAppsScannerService.IsNoiseShortcutName("Visual Studio Code"));
+        Assert.False(InstalledAppsScannerService.IsNoiseShortcutName("微信"));
+
+        // Live Windows scan runs cleanly without throwing
+        var scanner = new InstalledAppsScannerService();
+        var apps = scanner.Scan();
+        Assert.NotNull(apps);
+    }
 }

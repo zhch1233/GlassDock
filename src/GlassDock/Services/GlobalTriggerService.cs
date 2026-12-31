@@ -6,12 +6,14 @@ using GlassDock.Native;
 namespace GlassDock.Services;
 
 /// <summary>
-/// Manages Windows global keyboard and mouse triggers for active dock summoning.
+/// Manages Windows global keyboard and mouse triggers for active dock summoning
+/// AND optional dedicated Always-Show (persistent display) hotkey toggling.
 /// Automatically unhooks all listeners in Game Mode so games incur zero overhead.
 /// </summary>
 public sealed class GlobalTriggerService : IDisposable
 {
-    private readonly TriggerEvaluator _evaluator = new();
+    private readonly TriggerEvaluator _summonEvaluator = new();
+    private readonly TriggerEvaluator _alwaysShowEvaluator = new();
     private readonly Win32Interop.LowLevelProc _keyboardProc;
     private readonly Win32Interop.LowLevelProc _mouseProc;
 
@@ -21,6 +23,7 @@ public sealed class GlobalTriggerService : IDisposable
     private bool _suspendedForCapture;
 
     public event Action? TriggerActivated;
+    public event Action? AlwaysShowTriggerActivated;
 
     public GlobalTriggerService()
     {
@@ -34,27 +37,46 @@ public sealed class GlobalTriggerService : IDisposable
     public void SuspendForCapture(bool suspend)
     {
         _suspendedForCapture = suspend;
-        _evaluator.Reset();
+        _summonEvaluator.Reset();
+        _alwaysShowEvaluator.Reset();
     }
 
     public void ApplySettings(AppSettings settings)
     {
-        _evaluator.UpdateConfig(settings.Trigger);
+        _summonEvaluator.UpdateConfig(settings.Trigger);
+        _alwaysShowEvaluator.UpdateConfig(settings.AlwaysShowTrigger);
 
-        bool shouldListen =
-            settings.Mode == AppMode.Work &&
-            (settings.SummonMode == SummonMode.ActiveTrigger || settings.SummonMode == SummonMode.Both);
+        if (settings.Mode == AppMode.Game)
+        {
+            _summonEvaluator.IsEnabled = false;
+            _alwaysShowEvaluator.IsEnabled = false;
+            UninstallAllHooks();
+            return;
+        }
 
-        _evaluator.IsEnabled = shouldListen;
+        bool listenSummon =
+            settings.SummonMode == SummonMode.ActiveTrigger ||
+            settings.SummonMode == SummonMode.Both ||
+            (settings.PersistOnActiveSummon && settings.SummonMode == SummonMode.AlwaysVisible);
 
-        if (!shouldListen)
+        bool listenAlwaysShow = settings.EnableAlwaysShowTrigger;
+
+        _summonEvaluator.IsEnabled = listenSummon;
+        _alwaysShowEvaluator.IsEnabled = listenAlwaysShow;
+
+        if (!listenSummon && !listenAlwaysShow)
         {
             UninstallAllHooks();
             return;
         }
 
-        bool needKeyboard = settings.Trigger.TriggerType != ActiveTriggerType.MouseMultiClick;
-        bool needMouse = settings.Trigger.TriggerType == ActiveTriggerType.MouseMultiClick;
+        bool needKeyboard =
+            (listenSummon && settings.Trigger.TriggerType != ActiveTriggerType.MouseMultiClick) ||
+            (listenAlwaysShow && settings.AlwaysShowTrigger.TriggerType != ActiveTriggerType.MouseMultiClick);
+
+        bool needMouse =
+            (listenSummon && settings.Trigger.TriggerType == ActiveTriggerType.MouseMultiClick) ||
+            (listenAlwaysShow && settings.AlwaysShowTrigger.TriggerType == ActiveTriggerType.MouseMultiClick);
 
         if (needKeyboard)
             EnsureKeyboardHook();
@@ -117,14 +139,15 @@ public sealed class GlobalTriggerService : IDisposable
     {
         UninstallKeyboardHook();
         UninstallMouseHook();
-        _evaluator.Reset();
+        _summonEvaluator.Reset();
+        _alwaysShowEvaluator.Reset();
     }
 
     private IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
         try
         {
-            if (nCode >= 0 && !_suspendedForCapture && _evaluator.IsEnabled)
+            if (nCode >= 0 && !_suspendedForCapture && (_summonEvaluator.IsEnabled || _alwaysShowEvaluator.IsEnabled))
             {
                 int msg = wParam.ToInt32();
                 bool isDown = msg is Win32Interop.WM_KEYDOWN or Win32Interop.WM_SYSKEYDOWN;
@@ -140,14 +163,23 @@ public sealed class GlobalTriggerService : IDisposable
                     bool shiftDown = IsKeyDown(0x10) || IsKeyDown(0xA0) || IsKeyDown(0xA1);
                     bool winDown = IsKeyDown(0x5B) || IsKeyDown(0x5C);
 
-                    // Exclude the pressed key itself from modifier checks if it is a modifier key
                     if (vk is 0x11 or 0xA2 or 0xA3) ctrlDown = false;
                     if (vk is 0x12 or 0xA4 or 0xA5) altDown = false;
                     if (vk is 0x10 or 0xA0 or 0xA1) shiftDown = false;
                     if (vk is 0x5B or 0x5C) winDown = false;
 
                     long nowMs = Environment.TickCount64;
-                    if (_evaluator.ProcessKeyEvent(vk, isDown, ctrlDown, altDown, shiftDown, winDown, nowMs))
+
+                    bool alwaysFired = _alwaysShowEvaluator.IsEnabled &&
+                        _alwaysShowEvaluator.ProcessKeyEvent(vk, isDown, ctrlDown, altDown, shiftDown, winDown, nowMs);
+                    if (alwaysFired)
+                    {
+                        AlwaysShowTriggerActivated?.Invoke();
+                    }
+
+                    bool summonFired = _summonEvaluator.IsEnabled &&
+                        _summonEvaluator.ProcessKeyEvent(vk, isDown, ctrlDown, altDown, shiftDown, winDown, nowMs);
+                    if (summonFired && !alwaysFired)
                     {
                         TriggerActivated?.Invoke();
                     }
@@ -166,7 +198,7 @@ public sealed class GlobalTriggerService : IDisposable
     {
         try
         {
-            if (nCode >= 0 && !_suspendedForCapture && _evaluator.IsEnabled)
+            if (nCode >= 0 && !_suspendedForCapture && (_summonEvaluator.IsEnabled || _alwaysShowEvaluator.IsEnabled))
             {
                 int msg = wParam.ToInt32();
                 MouseTriggerButton? button = msg switch
@@ -181,7 +213,17 @@ public sealed class GlobalTriggerService : IDisposable
                 if (button.HasValue)
                 {
                     long nowMs = Environment.TickCount64;
-                    if (_evaluator.ProcessMouseDown(button.Value, nowMs))
+
+                    bool alwaysFired = _alwaysShowEvaluator.IsEnabled &&
+                        _alwaysShowEvaluator.ProcessMouseDown(button.Value, nowMs);
+                    if (alwaysFired)
+                    {
+                        AlwaysShowTriggerActivated?.Invoke();
+                    }
+
+                    bool summonFired = _summonEvaluator.IsEnabled &&
+                        _summonEvaluator.ProcessMouseDown(button.Value, nowMs);
+                    if (summonFired && !alwaysFired)
                     {
                         TriggerActivated?.Invoke();
                     }

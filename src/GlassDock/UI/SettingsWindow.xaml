@@ -705,6 +705,92 @@
                                 </StackPanel>
                             </Grid>
 
+                            <CheckBox x:Name="PersistOnActiveSummonCheck"
+                                      Style="{StaticResource PillToggleStyle}"
+                                      Content="按键主动唤出时自动触发持久化常驻显示（再次按下主动唤出键可取消常驻并隐藏）"
+                                      Margin="0,6,0,10"
+                                      Checked="LiveSetting_Changed"
+                                      Unchecked="LiveSetting_Changed"/>
+
+                            <Separator Background="#2B3447" Margin="0,4,0,12"/>
+
+                            <!-- Dedicated Hotkey to Control Always-Visible (Persistent Display) -->
+                            <TextBlock Text="按键控制工具栏常态化显示（独立切换开关）" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,8"/>
+                            <CheckBox x:Name="EnableAlwaysShowTriggerCheck"
+                                      Style="{StaticResource PillToggleStyle}"
+                                      Content="启用独立按键随时切换【常态显示 / 自动隐藏】"
+                                      Margin="0,0,0,10"
+                                      Checked="AlwaysShowTriggerSetting_Changed"
+                                      Unchecked="AlwaysShowTriggerSetting_Changed"/>
+
+                            <StackPanel x:Name="AlwaysShowTriggerConfigPanel" Margin="0,0,0,6">
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="220"/>
+                                        <ColumnDefinition Width="12"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <ComboBox x:Name="AlwaysShowTriggerTypeCombo" Grid.Column="0" SelectionChanged="AlwaysShowTriggerType_Changed">
+                                        <ComboBoxItem Content="单次按下某个键位" Tag="SingleKey"/>
+                                        <ComboBoxItem Content="按下组合键" Tag="KeyCombo"/>
+                                        <ComboBoxItem Content="某个键位双击" Tag="KeyDoubleTap"/>
+                                        <ComboBoxItem Content="鼠标多次点击" Tag="MouseMultiClick"/>
+                                    </ComboBox>
+
+                                    <Border Grid.Column="2" Background="#141923" BorderBrush="#354057" BorderThickness="1" CornerRadius="6" Padding="10,6">
+                                        <TextBlock x:Name="AlwaysShowTriggerSummaryText" Text="组合键: Ctrl + Alt + P" VerticalAlignment="Center" Foreground="#8EC5FF" FontWeight="SemiBold"/>
+                                    </Border>
+
+                                    <Button x:Name="CaptureAlwaysShowHotkeyButton" Grid.Column="3" Content="录制常驻键..." Style="{StaticResource AccentButtonStyle}" Margin="8,0,0,0" Click="CaptureAlwaysShowHotkey_Click"/>
+                                </Grid>
+
+                                <Grid x:Name="AlwaysShowDoubleTapPanel" Margin="0,2,0,6" Visibility="Collapsed">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="180"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="70"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="双击判定间隔 (ms)" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    <Slider x:Name="AlwaysShowDoubleTapSlider" Grid.Column="1" Minimum="180" Maximum="900" Value="380" VerticalAlignment="Center" ValueChanged="AlwaysShowTriggerDetail_Changed"/>
+                                    <TextBlock x:Name="AlwaysShowDoubleTapVal" Grid.Column="2" Text="380 ms" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+
+                                <Grid x:Name="AlwaysShowMousePanel" Margin="0,2,0,6" Visibility="Collapsed">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="12"/>
+                                        <ColumnDefinition Width="140"/>
+                                        <ColumnDefinition Width="12"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="触发鼠标按键" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,0,0,4"/>
+                                        <ComboBox x:Name="AlwaysShowMouseButtonCombo" SelectionChanged="AlwaysShowTriggerDetail_Changed">
+                                            <ComboBoxItem Content="鼠标中键" Tag="Middle"/>
+                                            <ComboBoxItem Content="鼠标侧键 1 (后退)" Tag="XButton1"/>
+                                            <ComboBoxItem Content="鼠标侧键 2 (前进)" Tag="XButton2"/>
+                                            <ComboBoxItem Content="鼠标右键" Tag="Right"/>
+                                            <ComboBoxItem Content="鼠标左键" Tag="Left"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="连续点击次数" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,0,0,4"/>
+                                        <ComboBox x:Name="AlwaysShowMouseCountCombo" SelectionChanged="AlwaysShowTriggerDetail_Changed">
+                                            <ComboBoxItem Content="连点 2 次" Tag="2"/>
+                                            <ComboBoxItem Content="连点 3 次" Tag="3"/>
+                                            <ComboBoxItem Content="连点 4 次" Tag="4"/>
+                                            <ComboBoxItem Content="连点 5 次" Tag="5"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="4">
+                                        <TextBlock x:Name="AlwaysShowMouseIntervalLabel" Text="连点判定窗口: 450 ms" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,0,0,6"/>
+                                        <Slider x:Name="AlwaysShowMouseIntervalSlider" Minimum="200" Maximum="1200" Value="450" ValueChanged="AlwaysShowTriggerDetail_Changed"/>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+
                             <Separator Background="#2B3447" Margin="0,8,0,12"/>
 
                             <Grid>
@@ -783,6 +869,7 @@
 
                 <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
                     <Button Content="+ 添加应用/文件/文件夹" Style="{StaticResource AccentButtonStyle}" Margin="0,0,8,0" Click="GlobalItemAdd_Click"/>
+                    <Button Content="📱 拉取本机应用" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="GlobalItemPickApps_Click"/>
                     <Button Content="编辑" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="GlobalItemEdit_Click"/>
                     <Button Content="上移" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="GlobalItemMoveUp_Click"/>
                     <Button Content="下移" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="GlobalItemMoveDown_Click"/>
@@ -973,15 +1060,17 @@
                                     </Grid>
                                 </Border>
 
-                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                    <Button Content="+ 添加启动项" Style="{StaticResource AccentButtonStyle}" Margin="0,0,6,0" Click="ProfileItemAdd_Click"/>
-                                    <Button Content="编辑" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,0" Click="ProfileItemEdit_Click"/>
-                                    <Button Content="启动顺位 ↑" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,0" Click="ProfileOrderUp_Click"/>
-                                    <Button Content="启动顺位 ↓" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,0" Click="ProfileOrderDown_Click"/>
-                                    <Button Content="悬浮优先级 ↑" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,0" Click="ProfilePriorityHigher_Click" ToolTip="数字越小越靠最顶层显示 (1=最顶层)"/>
-                                    <Button Content="悬浮优先级 ↓" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,0" Click="ProfilePriorityLower_Click"/>
-                                    <Button Content="移除" Style="{StaticResource DangerButtonStyle}" Click="ProfileItemRemove_Click"/>
-                                </StackPanel>
+                                <WrapPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <Button Content="+ 手动添加" Style="{StaticResource AccentButtonStyle}" Margin="0,0,6,6" Click="ProfileItemAdd_Click"/>
+                                    <Button Content="📱 拉取本机应用" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,6" Click="ProfilePickInstalledApps_Click"/>
+                                    <Button Content="🔥 选用常用项" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,6" Click="ProfilePickFrequentItems_Click"/>
+                                    <Button Content="编辑" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,6" Click="ProfileItemEdit_Click"/>
+                                    <Button Content="启动顺位 ↑" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,6" Click="ProfileOrderUp_Click"/>
+                                    <Button Content="启动顺位 ↓" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,6" Click="ProfileOrderDown_Click"/>
+                                    <Button Content="悬浮优先级 ↑" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,6" Click="ProfilePriorityHigher_Click" ToolTip="数字越小越靠最顶层显示 (1=最顶层)"/>
+                                    <Button Content="悬浮优先级 ↓" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,6" Click="ProfilePriorityLower_Click"/>
+                                    <Button Content="移除" Style="{StaticResource DangerButtonStyle}" Margin="0,0,0,6" Click="ProfileItemRemove_Click"/>
+                                </WrapPanel>
                             </StackPanel>
 
                             <DataGrid x:Name="ProfileItemsGrid" Style="{StaticResource DarkDataGridStyle}">

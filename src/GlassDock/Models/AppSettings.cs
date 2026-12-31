@@ -90,6 +90,30 @@ public sealed class AppSettings
     public SummonMode SummonMode { get; set; } = SummonMode.Both;
     public TriggerConfig Trigger { get; set; } = new();
 
+    /// <summary>
+    /// When enabled, pressing the active summon trigger toggles the dock into persistent (always-visible)
+    /// display until pressed again (or unpinned).
+    /// </summary>
+    public bool PersistOnActiveSummon { get; set; } = false;
+
+    /// <summary>
+    /// Enables a dedicated hotkey/trigger to toggle AlwaysShowDock (persistent toolbar display) on/off anytime.
+    /// </summary>
+    public bool EnableAlwaysShowTrigger { get; set; } = false;
+
+    /// <summary>
+    /// Trigger configuration for toggling AlwaysShowDock (default: Ctrl + Alt + P).
+    /// </summary>
+    public TriggerConfig AlwaysShowTrigger { get; set; } = new()
+    {
+        TriggerType = ActiveTriggerType.KeyCombo,
+        VirtualKeyCode = 0x50, // 'P'
+        RequireCtrl = true,
+        RequireAlt = true,
+        RequireShift = false,
+        RequireWin = false
+    };
+
     // Edge hover behavior
     public int EdgeTriggerThicknessPx { get; set; } = 6;
     public int EdgeHoverDelayMs { get; set; } = 120;
@@ -175,6 +199,15 @@ public sealed class AppSettings
         Trigger ??= new TriggerConfig();
         Trigger.Normalize();
 
+        AlwaysShowTrigger ??= new TriggerConfig
+        {
+            TriggerType = ActiveTriggerType.KeyCombo,
+            VirtualKeyCode = 0x50,
+            RequireCtrl = true,
+            RequireAlt = true
+        };
+        AlwaysShowTrigger.Normalize();
+
         PinnedItems ??= [];
         for (int i = 0; i < PinnedItems.Count; i++)
         {
@@ -255,6 +288,9 @@ public sealed class AppSettings
         AllowFloatAboveBorderlessFullscreen = AllowFloatAboveBorderlessFullscreen,
         SummonMode = SummonMode,
         Trigger = Trigger.Clone(),
+        PersistOnActiveSummon = PersistOnActiveSummon,
+        EnableAlwaysShowTrigger = EnableAlwaysShowTrigger,
+        AlwaysShowTrigger = AlwaysShowTrigger.Clone(),
         EdgeTriggerThicknessPx = EdgeTriggerThicknessPx,
         EdgeHoverDelayMs = EdgeHoverDelayMs,
         AutoHideDelayMs = AutoHideDelayMs,

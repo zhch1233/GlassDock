@@ -138,6 +138,14 @@ public partial class SettingsWindow : Window
             SelectComboByTag(MouseButtonCombo, _draft.Trigger.MouseButton.ToString());
             SelectComboByTag(MouseClickCountCombo, _draft.Trigger.MouseClickCount.ToString());
             MouseIntervalSlider.Value = _draft.Trigger.MouseClickIntervalMs;
+
+            PersistOnActiveSummonCheck.IsChecked = _draft.PersistOnActiveSummon;
+            EnableAlwaysShowTriggerCheck.IsChecked = _draft.EnableAlwaysShowTrigger;
+            SelectComboByTag(AlwaysShowTriggerTypeCombo, _draft.AlwaysShowTrigger.TriggerType.ToString());
+            AlwaysShowDoubleTapSlider.Value = _draft.AlwaysShowTrigger.DoubleTapIntervalMs;
+            SelectComboByTag(AlwaysShowMouseButtonCombo, _draft.AlwaysShowTrigger.MouseButton.ToString());
+            SelectComboByTag(AlwaysShowMouseCountCombo, _draft.AlwaysShowTrigger.MouseClickCount.ToString());
+            AlwaysShowMouseIntervalSlider.Value = _draft.AlwaysShowTrigger.MouseClickIntervalMs;
             UpdateTriggerPanelsVisibility();
 
             EdgeThicknessSlider.Value = _draft.EdgeTriggerThicknessPx;
@@ -454,6 +462,8 @@ public partial class SettingsWindow : Window
         AutoHideDelayVal.Text = $"{(int)Math.Round(AutoHideDelaySlider.Value)} ms";
         DoubleTapMsVal.Text = $"{(int)Math.Round(DoubleTapMsSlider.Value)} ms";
         MouseIntervalLabel.Text = $"连点判定窗口: {(int)Math.Round(MouseIntervalSlider.Value)} ms";
+        AlwaysShowDoubleTapVal.Text = $"{(int)Math.Round(AlwaysShowDoubleTapSlider.Value)} ms";
+        AlwaysShowMouseIntervalLabel.Text = $"连点判定窗口: {(int)Math.Round(AlwaysShowMouseIntervalSlider.Value)} ms";
     }
 
     private void UpdateTriggerPanelsVisibility()
@@ -463,6 +473,13 @@ public partial class SettingsWindow : Window
         MouseTriggerOptionsPanel.Visibility = type == ActiveTriggerType.MouseMultiClick ? Visibility.Visible : Visibility.Collapsed;
         CaptureHotkeyButton.Visibility = type == ActiveTriggerType.MouseMultiClick ? Visibility.Collapsed : Visibility.Visible;
         TriggerSummaryText.Text = _draft.Trigger.GetDisplayText();
+
+        AlwaysShowTriggerConfigPanel.IsEnabled = _draft.EnableAlwaysShowTrigger;
+        var aType = _draft.AlwaysShowTrigger.TriggerType;
+        AlwaysShowDoubleTapPanel.Visibility = aType == ActiveTriggerType.KeyDoubleTap ? Visibility.Visible : Visibility.Collapsed;
+        AlwaysShowMousePanel.Visibility = aType == ActiveTriggerType.MouseMultiClick ? Visibility.Visible : Visibility.Collapsed;
+        CaptureAlwaysShowHotkeyButton.Visibility = aType == ActiveTriggerType.MouseMultiClick ? Visibility.Collapsed : Visibility.Visible;
+        AlwaysShowTriggerSummaryText.Text = _draft.AlwaysShowTrigger.GetDisplayText();
     }
 
     private void ApplyDraftLive(bool persist = true)
@@ -529,6 +546,8 @@ public partial class SettingsWindow : Window
         _draft.EdgeTriggerThicknessPx = (int)Math.Round(EdgeThicknessSlider.Value);
         _draft.EdgeHoverDelayMs = (int)Math.Round(EdgeDelaySlider.Value);
         _draft.AutoHideDelayMs = (int)Math.Round(AutoHideDelaySlider.Value);
+        _draft.PersistOnActiveSummon = PersistOnActiveSummonCheck.IsChecked == true;
+        _draft.EnableAlwaysShowTrigger = EnableAlwaysShowTriggerCheck.IsChecked == true;
         _draft.StartMinimizedToTray = StartMinimizedCheck.IsChecked == true;
         _draft.RunStartupProfilesOnNormalLaunch = RunStartupProfilesOnNormalCheck.IsChecked == true;
 
@@ -915,7 +934,7 @@ public partial class SettingsWindow : Window
     private void CustomDockAddItem_Click(object sender, RoutedEventArgs e)
     {
         if (SelectedDockInstance is null) return;
-        var dlg = new ItemEditDialog { Owner = this };
+        var dlg = new ItemEditDialog(null, _controller) { Owner = this };
         if (dlg.ShowDialog() == true && dlg.ResultDockItem is not null)
         {
             SelectedDockInstance.CustomItems.Add(dlg.ResultDockItem);
@@ -929,7 +948,7 @@ public partial class SettingsWindow : Window
     {
         if (SelectedDockInstance is null || CustomDockItemsGrid.SelectedItem is not DockItem selected) return;
         int idx = SelectedDockInstance.CustomItems.IndexOf(selected);
-        var dlg = new ItemEditDialog(selected) { Owner = this };
+        var dlg = new ItemEditDialog(selected, _controller) { Owner = this };
         if (dlg.ShowDialog() == true && dlg.ResultDockItem is not null && idx >= 0)
         {
             SelectedDockInstance.CustomItems[idx] = dlg.ResultDockItem;
@@ -1046,6 +1065,71 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private void AlwaysShowTriggerSetting_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingUi || !IsLoaded) return;
+        _draft.EnableAlwaysShowTrigger = EnableAlwaysShowTriggerCheck.IsChecked == true;
+        UpdateTriggerPanelsVisibility();
+        ApplyDraftLive();
+    }
+
+    private void AlwaysShowTriggerType_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isLoadingUi || !IsLoaded) return;
+        if (AlwaysShowTriggerTypeCombo.SelectedItem is ComboBoxItem ci &&
+            Enum.TryParse<ActiveTriggerType>(ci.Tag?.ToString(), out var type))
+        {
+            _draft.AlwaysShowTrigger.TriggerType = type;
+            UpdateTriggerPanelsVisibility();
+            ApplyDraftLive();
+        }
+    }
+
+    private void AlwaysShowTriggerDetail_Changed(object sender, EventArgs e)
+    {
+        if (_isLoadingUi || !IsLoaded) return;
+        _draft.AlwaysShowTrigger.DoubleTapIntervalMs = (int)Math.Round(AlwaysShowDoubleTapSlider.Value);
+        _draft.AlwaysShowTrigger.MouseClickIntervalMs = (int)Math.Round(AlwaysShowMouseIntervalSlider.Value);
+
+        if (AlwaysShowMouseButtonCombo.SelectedItem is ComboBoxItem mb &&
+            Enum.TryParse<MouseTriggerButton>(mb.Tag?.ToString(), out var btn))
+        {
+            _draft.AlwaysShowTrigger.MouseButton = btn;
+        }
+        if (AlwaysShowMouseCountCombo.SelectedItem is ComboBoxItem mc &&
+            int.TryParse(mc.Tag?.ToString(), out int cnt))
+        {
+            _draft.AlwaysShowTrigger.MouseClickCount = cnt;
+        }
+
+        UpdateSliderLabels();
+        UpdateTriggerPanelsVisibility();
+        ApplyDraftLive();
+    }
+
+    private void CaptureAlwaysShowHotkey_Click(object sender, RoutedEventArgs e)
+    {
+        _controller.TriggerService.SuspendForCapture(true);
+        try
+        {
+            var dlg = new HotkeyCaptureDialog(_draft.AlwaysShowTrigger.TriggerType) { Owner = this };
+            if (dlg.ShowDialog() == true)
+            {
+                _draft.AlwaysShowTrigger.VirtualKeyCode = dlg.CapturedVirtualKey;
+                _draft.AlwaysShowTrigger.RequireCtrl = dlg.CapturedCtrl;
+                _draft.AlwaysShowTrigger.RequireAlt = dlg.CapturedAlt;
+                _draft.AlwaysShowTrigger.RequireShift = dlg.CapturedShift;
+                _draft.AlwaysShowTrigger.RequireWin = dlg.CapturedWin;
+                UpdateTriggerPanelsVisibility();
+                ApplyDraftLive();
+            }
+        }
+        finally
+        {
+            _controller.TriggerService.SuspendForCapture(false);
+        }
+    }
+
     private void AutoStartCheck_Changed(object sender, RoutedEventArgs e)
     {
         if (_isLoadingUi) return;
@@ -1074,7 +1158,7 @@ public partial class SettingsWindow : Window
 
     private void GlobalItemAdd_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new ItemEditDialog { Owner = this };
+        var dlg = new ItemEditDialog(null, _controller) { Owner = this };
         if (dlg.ShowDialog() == true && dlg.ResultDockItem is not null)
         {
             _draft.PinnedItems.Add(dlg.ResultDockItem);
@@ -1083,11 +1167,51 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private void GlobalItemPickApps_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new QuickSourcePickerDialog(
+            _controller.InstalledAppsService,
+            _controller.FrequentItemsService,
+            _draft,
+            PickerInitialTab.InstalledApps,
+            allowMultiSelect: true)
+        {
+            Owner = this
+        };
+
+        if (dlg.ShowDialog() == true && dlg.SelectedItems.Count > 0)
+        {
+            int added = 0;
+            foreach (var picked in dlg.SelectedItems)
+            {
+                if (_draft.PinnedItems.Any(p => p.TargetPath.Equals(picked.TargetPath, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+
+                _draft.PinnedItems.Add(new DockItem
+                {
+                    Name = picked.Name,
+                    TargetPath = picked.TargetPath,
+                    Arguments = picked.Arguments,
+                    WorkingDirectory = picked.WorkingDirectory,
+                    Kind = picked.Kind
+                });
+                added++;
+            }
+
+            if (added > 0)
+            {
+                RefreshGlobalItemsGrid();
+                ApplyDraftLive();
+                SaveStatusText.Text = $"✓ 已从本机应用添加 {added} 项";
+            }
+        }
+    }
+
     private void GlobalItemEdit_Click(object sender, RoutedEventArgs e)
     {
         if (GlobalItemsGrid.SelectedItem is not DockItem selected) return;
         int idx = _draft.PinnedItems.IndexOf(selected);
-        var dlg = new ItemEditDialog(selected) { Owner = this };
+        var dlg = new ItemEditDialog(selected, _controller) { Owner = this };
         if (dlg.ShowDialog() == true && dlg.ResultDockItem is not null && idx >= 0)
         {
             _draft.PinnedItems[idx] = dlg.ResultDockItem;
@@ -1329,7 +1453,7 @@ public partial class SettingsWindow : Window
     {
         if (SelectedProfile is null) return;
         int nextOrder = SelectedProfile.Items.Count + 1;
-        var dlg = new ItemEditDialog(null, nextOrder) { Owner = this };
+        var dlg = new ItemEditDialog(null, nextOrder, _controller) { Owner = this };
         if (dlg.ShowDialog() == true && dlg.ResultProfileItem is not null)
         {
             SelectedProfile.Items.Add(dlg.ResultProfileItem);
@@ -1339,11 +1463,62 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private void ProfilePickInstalledApps_Click(object sender, RoutedEventArgs e) =>
+        AddPickedItemsToSelectedProfile(PickerInitialTab.InstalledApps);
+
+    private void ProfilePickFrequentItems_Click(object sender, RoutedEventArgs e) =>
+        AddPickedItemsToSelectedProfile(PickerInitialTab.FrequentItems);
+
+    private void AddPickedItemsToSelectedProfile(PickerInitialTab initialTab)
+    {
+        if (SelectedProfile is null) return;
+
+        var dlg = new QuickSourcePickerDialog(
+            _controller.InstalledAppsService,
+            _controller.FrequentItemsService,
+            _draft,
+            initialTab,
+            allowMultiSelect: true)
+        {
+            Owner = this
+        };
+
+        if (dlg.ShowDialog() == true && dlg.SelectedItems.Count > 0)
+        {
+            int nextOrder = SelectedProfile.Items.Count > 0
+                ? SelectedProfile.Items.Max(i => i.LaunchOrder) + 1
+                : 1;
+            int nextPriority = SelectedProfile.Items.Count > 0
+                ? SelectedProfile.Items.Max(i => i.FloatingPriority) + 1
+                : 1;
+
+            foreach (var picked in dlg.SelectedItems)
+            {
+                SelectedProfile.Items.Add(new ProfileLaunchItem
+                {
+                    Name = picked.Name,
+                    TargetPath = picked.TargetPath,
+                    Arguments = picked.Arguments,
+                    WorkingDirectory = picked.WorkingDirectory,
+                    Kind = picked.Kind,
+                    LaunchOrder = nextOrder++,
+                    FloatingPriority = nextPriority++,
+                    DelayAfterMs = 350
+                });
+            }
+
+            RefreshProfileItemsGrid();
+            RebuildStartupProfilesChecklist();
+            ApplyDraftLive();
+            SaveStatusText.Text = $"✓ 已向方案“{SelectedProfile.Name}”添加 {dlg.SelectedItems.Count} 项";
+        }
+    }
+
     private void ProfileItemEdit_Click(object sender, RoutedEventArgs e)
     {
         if (SelectedProfile is null || ProfileItemsGrid.SelectedItem is not ProfileLaunchItem item) return;
         int idx = SelectedProfile.Items.FindIndex(x => x.Id == item.Id);
-        var dlg = new ItemEditDialog(item, item.LaunchOrder) { Owner = this };
+        var dlg = new ItemEditDialog(item, item.LaunchOrder, _controller) { Owner = this };
         if (dlg.ShowDialog() == true && dlg.ResultProfileItem is not null && idx >= 0)
         {
             SelectedProfile.Items[idx] = dlg.ResultProfileItem;
