@@ -20,6 +20,7 @@ public partial class DockWindow : Window
 
     private AppSettings _settings = new();
     private DockInstanceConfig _dockConfig = new();
+    private DockThemeDefinition _activeTheme = DockThemeDefinition.CreateBuiltInPresets()[0];
     private List<FrequentItem> _frequentItems = [];
 
     private DockPosition _activePosition = DockPosition.Bottom;
@@ -58,6 +59,7 @@ public partial class DockWindow : Window
     public event Action<string, string[]>? FilesDroppedOnDock;
     public event Action? OpenSettingsRequested;
     public event Action? EnterGameModeRequested;
+    public event Action<bool>? ToggleAlwaysShowRequested;
 
     public DockWindow(IconService iconService)
     {
@@ -81,11 +83,14 @@ public partial class DockWindow : Window
     public void Configure(
         AppSettings settings,
         DockInstanceConfig dockConfig,
-        List<FrequentItem> frequentItems)
+        List<FrequentItem> frequentItems,
+        DockThemeDefinition? resolvedTheme = null)
     {
         _settings = settings;
         _dockConfig = dockConfig.Clone();
         _frequentItems = frequentItems;
+        _activeTheme = (resolvedTheme ?? DockThemeDefinition.CreateBuiltInPresets()[0]).Clone();
+        _activeTheme.Normalize();
 
         if (!_isTemporarilyRelocated)
         {
@@ -95,7 +100,8 @@ public partial class DockWindow : Window
         }
 
         _autoHideTimer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(settings.AutoHideDelayMs, 150, 5000));
-        IsAutoHideEnabled = settings.SummonMode != SummonMode.AlwaysVisible;
+        bool alwaysVisible = settings.AlwaysShowDock || settings.SummonMode == SummonMode.AlwaysVisible;
+        IsAutoHideEnabled = !alwaysVisible;
 
         ApplyVisualTheme();
         RebuildContents();
@@ -270,58 +276,58 @@ public partial class DockWindow : Window
     {
         double scale = Math.Clamp(_settings.DockScale, 0.7, 1.6);
         GlassCapsule.LayoutTransform = new ScaleTransform(scale, scale);
-        GlassCapsule.CornerRadius = new CornerRadius(_settings.CornerRadius);
-        InnerHighlightBorder.CornerRadius = new CornerRadius(Math.Max(2, _settings.CornerRadius - 1));
 
-        byte fillAlpha = (byte)Math.Clamp((int)Math.Round(_settings.GlassFillOpacity * 255), 25, 245);
-        byte borderAlpha = (byte)Math.Clamp((int)Math.Round(_settings.BorderOpacity * 255), 15, 235);
-        byte dividerAlpha = (byte)Math.Clamp((int)Math.Round(_settings.BorderOpacity * 210), 25, 190);
+        var t = _activeTheme;
+        GlassCapsule.CornerRadius = new CornerRadius(t.Border.CornerRadius);
+        GlassCapsule.BorderThickness = new Thickness(t.Border.Thickness);
+        GlassCapsule.Padding = new Thickness(t.Elements.CapsulePaddingHorizontal, t.Elements.CapsulePaddingVertical, t.Elements.CapsulePaddingHorizontal, t.Elements.CapsulePaddingVertical);
 
-        Brush glassFill;
-        Brush borderBrush;
-        Brush innerHighlight;
-        Brush dividerBrush;
+        InnerHighlightBorder.CornerRadius = new CornerRadius(Math.Max(0, t.Border.CornerRadius - 1));
+        InnerHighlightBorder.Margin = new Thickness(-(t.Elements.CapsulePaddingHorizontal - 1), -(t.Elements.CapsulePaddingVertical - 1), -(t.Elements.CapsulePaddingHorizontal - 1), -(t.Elements.CapsulePaddingVertical - 1));
 
-        switch (_settings.Theme)
-        {
-            case GlassTheme.LightGlass:
-                glassFill = new LinearGradientBrush(
-                    Color.FromArgb(fillAlpha, 246, 249, 255),
-                    Color.FromArgb((byte)Math.Max(20, fillAlpha - 18), 226, 233, 246),
-                    90);
-                borderBrush = new SolidColorBrush(Color.FromArgb(borderAlpha, 255, 255, 255));
-                innerHighlight = new SolidColorBrush(Color.FromArgb((byte)(borderAlpha / 2), 180, 195, 220));
-                dividerBrush = new SolidColorBrush(Color.FromArgb(dividerAlpha, 90, 105, 130));
-                break;
+        byte fillAlpha = (byte)Math.Clamp((int)Math.Round(t.Background.FillOpacity * 255), 10, 250);
+        Color gradStart = ParseColorOrDefault(t.Background.GradientStart, Color.FromRgb(34, 38, 48));
+        Color gradEnd = ParseColorOrDefault(t.Background.GradientEnd, Color.FromRgb(22, 25, 33));
+        var glassFill = new LinearGradientBrush(
+            Color.FromArgb(fillAlpha, gradStart.R, gradStart.G, gradStart.B),
+            Color.FromArgb((byte)Math.Max(8, fillAlpha - 14), gradEnd.R, gradEnd.G, gradEnd.B),
+            t.Background.GradientAngle);
 
-            case GlassTheme.MidnightFrost:
-                glassFill = new LinearGradientBrush(
-                    Color.FromArgb(fillAlpha, 14, 20, 34),
-                    Color.FromArgb((byte)Math.Max(20, fillAlpha - 12), 9, 13, 24),
-                    90);
-                borderBrush = new SolidColorBrush(Color.FromArgb(borderAlpha, 130, 185, 255));
-                innerHighlight = new SolidColorBrush(Color.FromArgb((byte)(borderAlpha / 3), 255, 255, 255));
-                dividerBrush = new SolidColorBrush(Color.FromArgb(dividerAlpha, 150, 190, 255));
-                break;
+        byte borderAlpha = (byte)Math.Clamp((int)Math.Round(t.Border.Opacity * 255), 0, 255);
+        Color borderCol = ParseColorOrDefault(t.Border.Color, Colors.White);
+        var borderBrush = new SolidColorBrush(Color.FromArgb(borderAlpha, borderCol.R, borderCol.G, borderCol.B));
 
-            case GlassTheme.DarkGlass:
-            default:
-                glassFill = new LinearGradientBrush(
-                    Color.FromArgb(fillAlpha, 34, 38, 48),
-                    Color.FromArgb((byte)Math.Max(20, fillAlpha - 14), 22, 25, 33),
-                    90);
-                borderBrush = new SolidColorBrush(Color.FromArgb(borderAlpha, 255, 255, 255));
-                innerHighlight = new SolidColorBrush(Color.FromArgb((byte)(borderAlpha / 3), 255, 255, 255));
-                dividerBrush = new SolidColorBrush(Color.FromArgb(dividerAlpha, 255, 255, 255));
-                break;
-        }
+        byte innerAlpha = (byte)Math.Clamp((int)Math.Round(t.Border.InnerHighlightOpacity * 255), 0, 255);
+        Color innerCol = ParseColorOrDefault(t.Border.InnerHighlightColor, Colors.White);
+        var innerHighlight = new SolidColorBrush(Color.FromArgb(innerAlpha, innerCol.R, innerCol.G, innerCol.B));
+
+        byte divAlpha = (byte)Math.Clamp((int)Math.Round(t.Elements.DividerOpacity * 255), 0, 255);
+        Color divCol = ParseColorOrDefault(t.Elements.DividerColor, Colors.White);
+        var dividerBrush = new SolidColorBrush(Color.FromArgb(divAlpha, divCol.R, divCol.G, divCol.B));
 
         GlassCapsule.Background = glassFill;
         GlassCapsule.BorderBrush = borderBrush;
         InnerHighlightBorder.BorderBrush = innerHighlight;
+        InnerHighlightBorder.Visibility = innerAlpha > 0 ? Visibility.Visible : Visibility.Collapsed;
         FrequentDivider.Background = dividerBrush;
         ProfilesDivider.Background = dividerBrush;
         ControlsDivider.Background = dividerBrush;
+
+        if (t.Shadow.Enabled && t.Shadow.Opacity > 0.01)
+        {
+            GlassCapsule.Effect = new System.Windows.Media.Effects.DropShadowEffect
+            {
+                Color = ParseColorOrDefault(t.Shadow.Color, Colors.Black),
+                BlurRadius = t.Shadow.BlurRadius,
+                ShadowDepth = t.Shadow.Depth,
+                Opacity = t.Shadow.Opacity,
+                Direction = 270
+            };
+        }
+        else
+        {
+            GlassCapsule.Effect = null;
+        }
 
         if (_isCurrentlyShown)
         {
@@ -370,13 +376,14 @@ public partial class DockWindow : Window
         ProfilesPanel.Children.Clear();
         ControlsPanel.Children.Clear();
 
-        bool isLight = _settings.Theme == GlassTheme.LightGlass;
-        Brush textBrush = isLight
-            ? new SolidColorBrush(Color.FromRgb(26, 32, 44))
-            : new SolidColorBrush(Color.FromRgb(240, 244, 252));
-        Brush hoverBg = isLight
-            ? new SolidColorBrush(Color.FromArgb(42, 0, 0, 0))
-            : new SolidColorBrush(Color.FromArgb(45, 255, 255, 255));
+        var el = _activeTheme.Elements;
+        Color textCol = ParseColorOrDefault(el.TextColor, Color.FromRgb(240, 244, 252));
+        bool isLight = (0.299 * textCol.R + 0.587 * textCol.G + 0.114 * textCol.B) < 128;
+        Brush textBrush = new SolidColorBrush(textCol);
+
+        Color hoverCol = ParseColorOrDefault(el.HoverBackground, Colors.White);
+        byte hoverAlpha = (byte)Math.Clamp((int)Math.Round(el.HoverOpacity * 255), 10, 180);
+        Brush hoverBg = new SolidColorBrush(Color.FromArgb(hoverAlpha, hoverCol.R, hoverCol.G, hoverCol.B));
 
         double iconSize = _settings.IconSize;
         var items = _settings.ResolveItemsForDock(_dockConfig);
@@ -430,7 +437,17 @@ public partial class DockWindow : Window
             }
         }
 
-        // 4. Quick Controls: Game Mode toggle + Settings
+        // 4. Quick Controls: Always-Visible Pin toggle + Game Mode toggle + Settings
+        bool isAlwaysShown = _settings.AlwaysShowDock || _settings.SummonMode == SummonMode.AlwaysVisible;
+        ControlsPanel.Children.Add(CreateUtilityButton(
+            glyph: isAlwaysShown ? "📌" : "📍",
+            tooltip: isAlwaysShown
+                ? "当前：常态显示工具栏（点击切换为自动隐藏）"
+                : "点击开启常态显示工具栏（不再自动隐藏）",
+            textBrush: isAlwaysShown ? new SolidColorBrush(Color.FromRgb(77, 163, 255)) : textBrush,
+            hoverBg: hoverBg,
+            onClick: () => ToggleAlwaysShowRequested?.Invoke(!isAlwaysShown)));
+
         ControlsPanel.Children.Add(CreateUtilityButton(
             glyph: "🎮",
             tooltip: "切换到游戏模式（彻底隐藏在托盘，绝不自由唤出）",
@@ -482,14 +499,15 @@ public partial class DockWindow : Window
             });
         }
 
+        double tileSpacing = _activeTheme.Elements.ItemSpacing / 2.0;
         var scale = new ScaleTransform(1.0, 1.0);
         var tile = new Border
         {
             Child = stack,
             Background = Brushes.Transparent,
-            CornerRadius = new CornerRadius(11),
+            CornerRadius = new CornerRadius(_activeTheme.Elements.IconTileCornerRadius),
             Padding = new Thickness(6),
-            Margin = new Thickness(2),
+            Margin = new Thickness(tileSpacing),
             Cursor = Cursors.Hand,
             RenderTransformOrigin = new Point(0.5, 0.5),
             RenderTransform = scale,
@@ -535,7 +553,7 @@ public partial class DockWindow : Window
         {
             Width = 7,
             Height = 7,
-            Fill = new SolidColorBrush(Color.FromRgb(77, 163, 255)),
+            Fill = new SolidColorBrush(ParseColorOrDefault(_activeTheme.Elements.FrequentBadgeColor, Color.FromRgb(77, 163, 255))),
             Stroke = Brushes.White,
             StrokeThickness = 1,
             HorizontalAlignment = HorizontalAlignment.Right,
@@ -787,9 +805,10 @@ public partial class DockWindow : Window
         int monIdx = Math.Clamp(_activeMonitorIndex, 0, monitors.Count - 1);
         var mon = monitors[monIdx];
 
-        // Prevent overflow beyond 92% of the target monitor dimensions
-        double maxCapsuleW = Math.Max(260, (mon.Width / scaleX) * 0.92);
-        double maxCapsuleH = Math.Max(160, (mon.Height / scaleY) * 0.92);
+        // Prevent overflow beyond 92% of the target effective area (respecting native Windows taskbar!)
+        var (areaL, areaT, areaR, areaB) = mon.GetEffectiveArea(_settings.AvoidNativeTaskbar);
+        double maxCapsuleW = Math.Max(260, ((areaR - areaL) / scaleX) * 0.92);
+        double maxCapsuleH = Math.Max(160, ((areaB - areaT) / scaleY) * 0.92);
         GlassCapsule.MaxWidth = maxCapsuleW;
         GlassCapsule.MaxHeight = maxCapsuleH;
 
@@ -811,6 +830,7 @@ public partial class DockWindow : Window
             int widthPx = (int)Math.Round(widthDip * scaleX);
             int heightPx = (int)Math.Round(heightDip * scaleY);
             int edgeOffsetPx = (int)Math.Round(visibleEdgeOffsetDip * edgeAxisScale);
+            int extraGapPx = (int)Math.Round(_settings.TaskbarExtraGapPx * edgeAxisScale);
             int clampMarginPx = (int)Math.Round(-8.0 * (isVertical ? scaleY : scaleX));
 
             var (leftPx, topPx) = DockGeometryHelper.CalculateDockPositionPx(
@@ -820,7 +840,9 @@ public partial class DockWindow : Window
                 heightPx,
                 edgeOffsetPx,
                 _activeAlignmentRatio,
-                marginClampPx: clampMarginPx);
+                marginClampPx: clampMarginPx,
+                avoidNativeTaskbar: _settings.AvoidNativeTaskbar,
+                taskbarExtraGapPx: extraGapPx);
 
             Win32Interop.SetWindowPos(
                 hwnd,
@@ -840,7 +862,9 @@ public partial class DockWindow : Window
                 heightDip,
                 visibleEdgeOffsetDip,
                 _activeAlignmentRatio,
-                marginClampDip: -8.0);
+                marginClampDip: -8.0,
+                avoidNativeTaskbar: _settings.AvoidNativeTaskbar,
+                taskbarExtraGapDip: _settings.TaskbarExtraGapPx);
 
             Left = leftDip;
             Top = topDip;

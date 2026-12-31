@@ -2,24 +2,76 @@ using GlassDock.Models;
 
 namespace GlassDock.Services;
 
-public readonly record struct MonitorBoundsPx(int Index, int Left, int Top, int Right, int Bottom, double DpiScaleX, double DpiScaleY)
+public readonly record struct MonitorBoundsPx(
+    int Index,
+    int Left,
+    int Top,
+    int Right,
+    int Bottom,
+    double DpiScaleX,
+    double DpiScaleY,
+    int WorkLeft,
+    int WorkTop,
+    int WorkRight,
+    int WorkBottom)
 {
+    public MonitorBoundsPx(int index, int left, int top, int right, int bottom, double dpiScaleX, double dpiScaleY)
+        : this(index, left, top, right, bottom, dpiScaleX, dpiScaleY, left, top, right, bottom)
+    {
+    }
+
     public int Width => Right - Left;
     public int Height => Bottom - Top;
+    public int WorkWidth => WorkRight - WorkLeft;
+    public int WorkHeight => WorkBottom - WorkTop;
 
     public bool Contains(int x, int y) => x >= Left && x < Right && y >= Top && y < Bottom;
+
+    /// <summary>
+    /// Detects which edge (if any) is occupied by the Windows native taskbar on this monitor
+    /// by comparing full monitor Bounds against WorkingArea.
+    /// Returns null if the taskbar is hidden or auto-hidden on this monitor.
+    /// </summary>
+    public DockPosition? DetectNativeTaskbarEdge()
+    {
+        int insetBottom = Bottom - WorkBottom;
+        int insetTop = WorkTop - Top;
+        int insetLeft = WorkLeft - Left;
+        int insetRight = Right - WorkRight;
+
+        int maxInset = Math.Max(Math.Max(insetBottom, insetTop), Math.Max(insetLeft, insetRight));
+        if (maxInset < 8)
+            return null;
+
+        if (insetBottom == maxInset) return DockPosition.Bottom;
+        if (insetTop == maxInset) return DockPosition.Top;
+        if (insetLeft == maxInset) return DockPosition.Left;
+        return DockPosition.Right;
+    }
+
+    /// <summary>
+    /// Returns the effective placement rectangle: WorkingArea when avoiding native taskbar,
+    /// or full monitor Bounds when taskbar avoidance is disabled.
+    /// </summary>
+    public (int Left, int Top, int Right, int Bottom) GetEffectiveArea(bool avoidNativeTaskbar)
+    {
+        if (avoidNativeTaskbar && WorkWidth > 100 && WorkHeight > 100)
+            return (WorkLeft, WorkTop, WorkRight, WorkBottom);
+        return (Left, Top, Right, Bottom);
+    }
 }
 
 public readonly record struct AdaptiveEdgeHit(int MonitorIndex, DockPosition Edge, double NormalizedAnchorRatio);
 
 /// <summary>
 /// Pure geometry calculations for multi-monitor dock positioning, DPI conversion,
-/// fixed-edge hover hits, and adaptive cursor-following edge detection.
+/// native Windows taskbar avoidance (Top/Bottom/Left/Right), fixed-edge hover hits,
+/// and adaptive cursor-following edge detection.
 /// </summary>
 public static class DockGeometryHelper
 {
     /// <summary>
-    /// Checks if the cursor (physical pixels) hits a specific monitor's edge strip.
+    /// Checks if the cursor (physical pixels) hits a specific monitor's physical edge strip.
     /// </summary>
     public static bool IsCursorOnEdge(
         int cursorX,
@@ -76,7 +128,6 @@ public static class DockGeometryHelper
         int distLeft = cursorX - mon.Left;
         int distRight = (mon.Right - 1) - cursorX;
 
-        // Pick the closest edge within the trigger thickness (clean corner disambiguation)
         int bestDist = int.MaxValue;
         DockPosition? bestEdge = null;
 
@@ -163,7 +214,8 @@ public static class DockGeometryHelper
     }
 
     /// <summary>
-    /// Computes WPF DIP (Left, Top) for a dock window clamped strictly inside the monitor bounds.
+    /// Computes WPF DIP (Left, Top) for a dock window clamped strictly inside the effective area
+    /// (automatically avoiding Windows native taskbar on Top/Bottom/Left/Right when enabled).
     /// </summary>
     public static (double LeftDip, double TopDip) CalculateDockPositionDip(
         MonitorBoundsPx monitor,
@@ -172,46 +224,51 @@ public static class DockGeometryHelper
         double dockHeightDip,
         double edgeOffsetDip,
         double alignmentRatio = 0.5,
-        double marginClampDip = 8.0)
+        double marginClampDip = 8.0,
+        bool avoidNativeTaskbar = true,
+        double taskbarExtraGapDip = 0.0)
     {
         double scaleX = monitor.DpiScaleX > 0 ? monitor.DpiScaleX : 1.0;
         double scaleY = monitor.DpiScaleY > 0 ? monitor.DpiScaleY : 1.0;
 
-        double monLeft = monitor.Left / scaleX;
-        double monTop = monitor.Top / scaleY;
-        double monWidth = monitor.Width / scaleX;
-        double monHeight = monitor.Height / scaleY;
+        var (aLeft, aTop, aRight, aBottom) = monitor.GetEffectiveArea(avoidNativeTaskbar);
+        double areaLeft = aLeft / scaleX;
+        double areaTop = aTop / scaleY;
+        double areaWidth = (aRight - aLeft) / scaleX;
+        double areaHeight = (aBottom - aTop) / scaleY;
+
+        bool sharesTaskbarEdge = avoidNativeTaskbar && monitor.DetectNativeTaskbarEdge() == position;
+        double effectiveOffset = edgeOffsetDip + (sharesTaskbarEdge ? Math.Max(0, taskbarExtraGapDip) : 0);
 
         double ratio = Math.Clamp(alignmentRatio, 0.0, 1.0);
-
         double left;
         double top;
 
         switch (position)
         {
             case DockPosition.Top:
-                left = monLeft + (monWidth * ratio) - (dockWidthDip / 2.0);
-                top = monTop + edgeOffsetDip;
-                left = ClampWithin(left, monLeft + marginClampDip, monLeft + monWidth - dockWidthDip - marginClampDip);
+                left = areaLeft + (areaWidth * ratio) - (dockWidthDip / 2.0);
+                top = areaTop + effectiveOffset;
+                left = ClampWithin(left, areaLeft + marginClampDip, areaLeft + areaWidth - dockWidthDip - marginClampDip);
                 break;
 
             case DockPosition.Left:
-                left = monLeft + edgeOffsetDip;
-                top = monTop + (monHeight * ratio) - (dockHeightDip / 2.0);
-                top = ClampWithin(top, monTop + marginClampDip, monTop + monHeight - dockHeightDip - marginClampDip);
+                left = areaLeft + effectiveOffset;
+                top = areaTop + (areaHeight * ratio) - (dockHeightDip / 2.0);
+                top = ClampWithin(top, areaTop + marginClampDip, areaTop + areaHeight - dockHeightDip - marginClampDip);
                 break;
 
             case DockPosition.Right:
-                left = monLeft + monWidth - dockWidthDip - edgeOffsetDip;
-                top = monTop + (monHeight * ratio) - (dockHeightDip / 2.0);
-                top = ClampWithin(top, monTop + marginClampDip, monTop + monHeight - dockHeightDip - marginClampDip);
+                left = areaLeft + areaWidth - dockWidthDip - effectiveOffset;
+                top = areaTop + (areaHeight * ratio) - (dockHeightDip / 2.0);
+                top = ClampWithin(top, areaTop + marginClampDip, areaTop + areaHeight - dockHeightDip - marginClampDip);
                 break;
 
             case DockPosition.Bottom:
             default:
-                left = monLeft + (monWidth * ratio) - (dockWidthDip / 2.0);
-                top = monTop + monHeight - dockHeightDip - edgeOffsetDip;
-                left = ClampWithin(left, monLeft + marginClampDip, monLeft + monWidth - dockWidthDip - marginClampDip);
+                left = areaLeft + (areaWidth * ratio) - (dockWidthDip / 2.0);
+                top = areaTop + areaHeight - dockHeightDip - effectiveOffset;
+                left = ClampWithin(left, areaLeft + marginClampDip, areaLeft + areaWidth - dockWidthDip - marginClampDip);
                 break;
         }
 
@@ -219,7 +276,9 @@ public static class DockGeometryHelper
     }
 
     /// <summary>
-    /// Computes exact physical pixel (Left, Top) inside the target monitor bounds (immune to mixed-DPI drift).
+    /// Computes exact physical pixel (Left, Top) inside the effective area (WorkingArea when avoiding
+    /// Windows native taskbar on any edge Top/Bottom/Left/Right, or full Bounds when disabled).
+    /// Immune to mixed-DPI multi-monitor drift.
     /// </summary>
     public static (int LeftPx, int TopPx) CalculateDockPositionPx(
         MonitorBoundsPx monitor,
@@ -228,8 +287,17 @@ public static class DockGeometryHelper
         int dockHeightPx,
         int edgeOffsetPx,
         double alignmentRatio = 0.5,
-        int marginClampPx = 8)
+        int marginClampPx = 8,
+        bool avoidNativeTaskbar = true,
+        int taskbarExtraGapPx = 0)
     {
+        var (areaLeft, areaTop, areaRight, areaBottom) = monitor.GetEffectiveArea(avoidNativeTaskbar);
+        int areaWidth = areaRight - areaLeft;
+        int areaHeight = areaBottom - areaTop;
+
+        bool sharesTaskbarEdge = avoidNativeTaskbar && monitor.DetectNativeTaskbarEdge() == position;
+        int effectiveOffset = edgeOffsetPx + (sharesTaskbarEdge ? Math.Max(0, taskbarExtraGapPx) : 0);
+
         double ratio = Math.Clamp(alignmentRatio, 0.0, 1.0);
         int left;
         int top;
@@ -237,28 +305,28 @@ public static class DockGeometryHelper
         switch (position)
         {
             case DockPosition.Top:
-                left = monitor.Left + (int)Math.Round(monitor.Width * ratio - dockWidthPx / 2.0);
-                top = monitor.Top + edgeOffsetPx;
-                left = ClampWithinInt(left, monitor.Left + marginClampPx, monitor.Right - dockWidthPx - marginClampPx);
+                left = areaLeft + (int)Math.Round(areaWidth * ratio - dockWidthPx / 2.0);
+                top = areaTop + effectiveOffset;
+                left = ClampWithinInt(left, areaLeft + marginClampPx, areaRight - dockWidthPx - marginClampPx);
                 break;
 
             case DockPosition.Left:
-                left = monitor.Left + edgeOffsetPx;
-                top = monitor.Top + (int)Math.Round(monitor.Height * ratio - dockHeightPx / 2.0);
-                top = ClampWithinInt(top, monitor.Top + marginClampPx, monitor.Bottom - dockHeightPx - marginClampPx);
+                left = areaLeft + effectiveOffset;
+                top = areaTop + (int)Math.Round(areaHeight * ratio - dockHeightPx / 2.0);
+                top = ClampWithinInt(top, areaTop + marginClampPx, areaBottom - dockHeightPx - marginClampPx);
                 break;
 
             case DockPosition.Right:
-                left = monitor.Right - dockWidthPx - edgeOffsetPx;
-                top = monitor.Top + (int)Math.Round(monitor.Height * ratio - dockHeightPx / 2.0);
-                top = ClampWithinInt(top, monitor.Top + marginClampPx, monitor.Bottom - dockHeightPx - marginClampPx);
+                left = areaRight - dockWidthPx - effectiveOffset;
+                top = areaTop + (int)Math.Round(areaHeight * ratio - dockHeightPx / 2.0);
+                top = ClampWithinInt(top, areaTop + marginClampPx, areaBottom - dockHeightPx - marginClampPx);
                 break;
 
             case DockPosition.Bottom:
             default:
-                left = monitor.Left + (int)Math.Round(monitor.Width * ratio - dockWidthPx / 2.0);
-                top = monitor.Bottom - dockHeightPx - edgeOffsetPx;
-                left = ClampWithinInt(left, monitor.Left + marginClampPx, monitor.Right - dockWidthPx - marginClampPx);
+                left = areaLeft + (int)Math.Round(areaWidth * ratio - dockWidthPx / 2.0);
+                top = areaBottom - dockHeightPx - effectiveOffset;
+                left = ClampWithinInt(left, areaLeft + marginClampPx, areaRight - dockWidthPx - marginClampPx);
                 break;
         }
 

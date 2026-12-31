@@ -65,7 +65,12 @@ public sealed class EdgeHoverService : IDisposable
         for (int i = 0; i < screens.Length; i++)
         {
             var b = screens[i].Bounds;
-            list.Add(new MonitorBoundsPx(i, b.Left, b.Top, b.Right, b.Bottom, fallbackDpiX, fallbackDpiY));
+            var w = screens[i].WorkingArea;
+            list.Add(new MonitorBoundsPx(
+                i,
+                b.Left, b.Top, b.Right, b.Bottom,
+                fallbackDpiX, fallbackDpiY,
+                w.Left, w.Top, w.Right, w.Bottom));
         }
         return list;
     }

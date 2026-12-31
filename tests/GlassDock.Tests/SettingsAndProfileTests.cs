@@ -98,7 +98,7 @@ public sealed class SettingsAndProfileTests
 
         Assert.Equal(84, settings.IconSize);
         Assert.Equal(0.20, settings.Opacity);
-        Assert.Equal(32, settings.CornerRadius);
+        Assert.Equal(36, settings.CornerRadius);
         Assert.Equal(1, settings.FrequentMaxCount);
         Assert.Equal(150, settings.Trigger.DoubleTapIntervalMs);
         Assert.Equal(5, settings.Trigger.MouseClickCount);

@@ -2,12 +2,42 @@ namespace GlassDock.Models;
 
 public sealed class AppSettings
 {
-    public int SchemaVersion { get; set; } = 2;
+    public int SchemaVersion { get; set; } = 3;
 
     // Primary Position & Screen (kept synced with primary dock for simple single-dock usage)
     public DockPosition Position { get; set; } = DockPosition.Bottom;
     public int MonitorIndex { get; set; } = 0;
     public int EdgeOffsetPx { get; set; } = 10;
+
+    /// <summary>
+    /// Avoid overlapping the Windows native taskbar on whichever monitor edge (Top/Bottom/Left/Right)
+    /// the taskbar currently occupies, using per-monitor WorkingArea + Win32 taskbar rect detection.
+    /// </summary>
+    public bool AvoidNativeTaskbar { get; set; } = true;
+
+    /// <summary>
+    /// Extra breathing gap (in px) kept between GlassDock and the Windows native taskbar when AvoidNativeTaskbar is enabled.
+    /// </summary>
+    public int TaskbarExtraGapPx { get; set; } = 8;
+
+    /// <summary>
+    /// Dedicated first-class toggle for keeping the toolbar persistently visible in Work Mode
+    /// (still strictly hidden in Game Mode and exclusive D3D fullscreen).
+    /// </summary>
+    public bool AlwaysShowDock { get; set; } = false;
+
+    // Standardized Custom Art Style / Theme Format (.gtheme.json)
+    public string ActiveThemeId { get; set; } = "macos-dark-glass";
+    public DockThemeDefinition? CustomTheme { get; set; }
+
+    // First-run consent & startup automation
+    public bool HasPromptedAutoStart { get; set; } = false;
+
+    /// <summary>
+    /// When true, profiles marked AutoLaunchOnStartup run both on Windows logon (--autostart)
+    /// AND whenever GlassDock is launched normally. When false, they run only on --autostart logon.
+    /// </summary>
+    public bool RunStartupProfilesOnNormalLaunch { get; set; } = false;
 
     // Adaptive & Multi-Dock Configuration
     /// <summary>
@@ -125,13 +155,22 @@ public sealed class AppSettings
         Opacity = Math.Clamp(Opacity, 0.20, 1.0);
         GlassFillOpacity = Math.Clamp(GlassFillOpacity, 0.12, 0.95);
         BorderOpacity = Math.Clamp(BorderOpacity, 0.05, 0.90);
-        CornerRadius = Math.Clamp(CornerRadius, 4, 32);
+        CornerRadius = Math.Clamp(CornerRadius, 0, 36);
         EdgeOffsetPx = Math.Clamp(EdgeOffsetPx, 0, 48);
+        TaskbarExtraGapPx = Math.Clamp(TaskbarExtraGapPx, 0, 48);
         EdgeTriggerThicknessPx = Math.Clamp(EdgeTriggerThicknessPx, 2, 24);
         EdgeHoverDelayMs = Math.Clamp(EdgeHoverDelayMs, 0, 1500);
         AutoHideDelayMs = Math.Clamp(AutoHideDelayMs, 150, 5000);
         FrequentMaxCount = Math.Clamp(FrequentMaxCount, 1, 16);
         MonitorIndex = Math.Max(0, MonitorIndex);
+
+        if (string.IsNullOrWhiteSpace(ActiveThemeId))
+            ActiveThemeId = "macos-dark-glass";
+
+        CustomTheme?.Normalize();
+
+        if (SummonMode == SummonMode.AlwaysVisible)
+            AlwaysShowDock = true;
 
         Trigger ??= new TriggerConfig();
         Trigger.Normalize();
@@ -172,6 +211,7 @@ public sealed class AppSettings
         {
             if (string.IsNullOrWhiteSpace(profile.Id))
                 profile.Id = Guid.NewGuid().ToString("N");
+            profile.StartupDelaySeconds = Math.Clamp(profile.StartupDelaySeconds, 0, 120);
             profile.Items ??= [];
             foreach (var item in profile.Items)
             {
@@ -190,6 +230,13 @@ public sealed class AppSettings
         Position = Position,
         MonitorIndex = MonitorIndex,
         EdgeOffsetPx = EdgeOffsetPx,
+        AvoidNativeTaskbar = AvoidNativeTaskbar,
+        TaskbarExtraGapPx = TaskbarExtraGapPx,
+        AlwaysShowDock = AlwaysShowDock,
+        ActiveThemeId = ActiveThemeId,
+        CustomTheme = CustomTheme?.Clone(),
+        HasPromptedAutoStart = HasPromptedAutoStart,
+        RunStartupProfilesOnNormalLaunch = RunStartupProfilesOnNormalLaunch,
         EnableAdaptiveEdgeSummon = EnableAdaptiveEdgeSummon,
         AdaptiveFollowCursorPosition = AdaptiveFollowCursorPosition,
         EnableMultiDock = EnableMultiDock,

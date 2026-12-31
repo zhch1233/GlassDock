@@ -3,10 +3,13 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 using GlassDock.Models;
 using GlassDock.Native;
 using GlassDock.Services;
 using GlassDock.UI.Dialogs;
+using Microsoft.Win32;
+using Forms = System.Windows.Forms;
 
 namespace GlassDock.UI;
 
@@ -14,6 +17,8 @@ public partial class SettingsWindow : Window
 {
     private readonly DockController _controller;
     private AppSettings _draft;
+    private DockThemeDefinition _editingTheme;
+    private List<DockThemeDefinition> _availableThemes = [];
     private bool _isLoadingUi = true;
     private List<StartupAppInfo> _allScannedStartupApps = [];
     private List<FrequentItem> _cachedFrequentItems = [];
@@ -22,6 +27,7 @@ public partial class SettingsWindow : Window
     {
         _controller = controller;
         _draft = controller.CurrentSettings.Clone();
+        _editingTheme = controller.ThemeService.ResolveActiveTheme(_draft);
         _isLoadingUi = true;
         InitializeComponent();
 
@@ -32,6 +38,7 @@ public partial class SettingsWindow : Window
     private async void SettingsWindow_Loaded(object sender, RoutedEventArgs e)
     {
         PopulateMonitors();
+        _availableThemes = _controller.ThemeService.LoadAllThemes();
         LoadDraftIntoUi();
         await RefreshFrequentGridAsync();
         await RefreshStartupGridAsync();
@@ -50,6 +57,7 @@ public partial class SettingsWindow : Window
     public void SyncExternalSettings(AppSettings updated)
     {
         _draft = updated.Clone();
+        _editingTheme = _controller.ThemeService.ResolveActiveTheme(_draft);
         LoadDraftIntoUi();
     }
 
@@ -62,7 +70,9 @@ public partial class SettingsWindow : Window
         for (int i = 0; i < monitors.Count; i++)
         {
             var m = monitors[i];
-            string label = $"显示器 {i + 1} ({m.Width}×{m.Height})";
+            var tbEdge = m.DetectNativeTaskbarEdge();
+            string tbNote = tbEdge.HasValue ? $" · 任务栏在{FormatEdgeName(tbEdge.Value)}" : " · 无固定任务栏";
+            string label = $"显示器 {i + 1} ({m.Width}×{m.Height}{tbNote})";
             PrimaryMonitorCombo.Items.Add(new ComboBoxItem { Content = label, Tag = i });
             DockMonitorCombo.Items.Add(new ComboBoxItem { Content = label, Tag = i });
         }
@@ -79,34 +89,37 @@ public partial class SettingsWindow : Window
         _isLoadingUi = true;
         try
         {
-            // Page 1: Appearance & Position
-            PosTopRadio.IsChecked = _draft.Position == DockPosition.Top;
-            PosBottomRadio.IsChecked = _draft.Position == DockPosition.Bottom;
-            PosLeftRadio.IsChecked = _draft.Position == DockPosition.Left;
-            PosRightRadio.IsChecked = _draft.Position == DockPosition.Right;
-
+            // Page 1: Visual Screen Map, Taskbar Avoidance, Always Visible & Theme Studio
             PrimaryMonitorCombo.SelectedIndex = Math.Clamp(_draft.MonitorIndex, 0, Math.Max(0, PrimaryMonitorCombo.Items.Count - 1));
+            AvoidTaskbarCheck.IsChecked = _draft.AvoidNativeTaskbar;
+            TaskbarGapSlider.Value = _draft.TaskbarExtraGapPx;
+            TaskbarGapSlider.IsEnabled = _draft.AvoidNativeTaskbar;
+
+            bool alwaysShown = _draft.AlwaysShowDock || _draft.SummonMode == SummonMode.AlwaysVisible;
+            AlwaysShowDockCheck.IsChecked = alwaysShown;
+            AlwaysShowDockCheckMirror.IsChecked = alwaysShown;
+
             AdaptiveEdgeCheck.IsChecked = _draft.EnableAdaptiveEdgeSummon;
             AdaptiveFollowCursorCheck.IsChecked = _draft.AdaptiveFollowCursorPosition;
             AdaptiveFollowCursorCheck.IsEnabled = _draft.EnableAdaptiveEdgeSummon;
 
-            SelectComboByTag(ThemeCombo, _draft.Theme.ToString());
             IconSizeSlider.Value = _draft.IconSize;
             DockScaleSlider.Value = _draft.DockScale;
             OpacitySlider.Value = _draft.Opacity;
-            GlassFillSlider.Value = _draft.GlassFillOpacity;
-            BorderOpacitySlider.Value = _draft.BorderOpacity;
-            CornerRadiusSlider.Value = _draft.CornerRadius;
             EdgeOffsetSlider.Value = _draft.EdgeOffsetPx;
             ShowLabelsCheck.IsChecked = _draft.ShowLabels;
             HoverZoomCheck.IsChecked = _draft.EnableHoverZoom;
-            UpdateSliderLabels();
+
+            LoadThemeIntoEditor(_editingTheme);
+            RebuildThemeGallery();
+            UpdateVisualScreenMap();
+            UpdateLiveDockPreview();
 
             // Page 2: Multi-Dock
             EnableMultiDockCheck.IsChecked = _draft.EnableMultiDock;
             RefreshDockInstancesList(selectIndex: 0);
 
-            // Page 3: Modes & Triggers
+            // Page 3: Modes, Triggers & Auto-Start
             WorkModeRadio.IsChecked = _draft.Mode == AppMode.Work;
             GameModeRadio.IsChecked = _draft.Mode == AppMode.Game;
             UpdateModeBadges();
@@ -130,10 +143,13 @@ public partial class SettingsWindow : Window
             EdgeThicknessSlider.Value = _draft.EdgeTriggerThicknessPx;
             EdgeDelaySlider.Value = _draft.EdgeHoverDelayMs;
             AutoHideDelaySlider.Value = _draft.AutoHideDelayMs;
-            UpdateSliderLabels();
 
             AutoStartCheck.IsChecked = _draft.AutoStartWithWindows || _controller.AutoStartService.IsEnabled();
             StartMinimizedCheck.IsChecked = _draft.StartMinimizedToTray;
+            RunStartupProfilesOnNormalCheck.IsChecked = _draft.RunStartupProfilesOnNormalLaunch;
+            RebuildStartupProfilesChecklist();
+
+            UpdateSliderLabels();
 
             // Page 4: Global Items
             RefreshGlobalItemsGrid();
@@ -152,6 +168,250 @@ public partial class SettingsWindow : Window
         finally
         {
             _isLoadingUi = false;
+        }
+    }
+
+    private void LoadThemeIntoEditor(DockThemeDefinition theme)
+    {
+        ThemeNameBox.Text = theme.Name;
+        GlassFillSlider.Value = theme.Background.FillOpacity;
+        BorderOpacitySlider.Value = theme.Border.Opacity;
+        BorderThicknessSlider.Value = theme.Border.Thickness;
+        CornerRadiusSlider.Value = theme.Border.CornerRadius;
+        ThemeAngleSlider.Value = theme.Background.GradientAngle;
+        ThemeShadowEnabledCheck.IsChecked = theme.Shadow.Enabled;
+
+        BgStartHexBox.Text = theme.Background.GradientStart;
+        BgEndHexBox.Text = theme.Background.GradientEnd;
+        BorderColorHexBox.Text = theme.Border.Color;
+        TextColorHexBox.Text = theme.Elements.TextColor;
+
+        UpdateColorSwatches();
+    }
+
+    private void UpdateColorSwatches()
+    {
+        BgStartSwatch.Background = new SolidColorBrush(ParseColor(_editingTheme.Background.GradientStart, Color.FromRgb(34, 38, 48)));
+        BgEndSwatch.Background = new SolidColorBrush(ParseColor(_editingTheme.Background.GradientEnd, Color.FromRgb(22, 25, 33)));
+        BorderColorSwatch.Background = new SolidColorBrush(ParseColor(_editingTheme.Border.Color, Colors.White));
+        TextColorSwatch.Background = new SolidColorBrush(ParseColor(_editingTheme.Elements.TextColor, Colors.White));
+    }
+
+    private void UpdateVisualScreenMap()
+    {
+        var monitors = EdgeHoverService.GetMonitors();
+        int monIdx = Math.Clamp(_draft.MonitorIndex, 0, Math.Max(0, monitors.Count - 1));
+        DockPosition? taskbarEdge = monitors.Count > 0 ? monitors[monIdx].DetectNativeTaskbarEdge() : DockPosition.Bottom;
+
+        VisualTaskbarBottom.Visibility = taskbarEdge == DockPosition.Bottom ? Visibility.Visible : Visibility.Collapsed;
+        VisualTaskbarTop.Visibility = taskbarEdge == DockPosition.Top ? Visibility.Visible : Visibility.Collapsed;
+        VisualTaskbarLeft.Visibility = taskbarEdge == DockPosition.Left ? Visibility.Visible : Visibility.Collapsed;
+        VisualTaskbarRight.Visibility = taskbarEdge == DockPosition.Right ? Visibility.Visible : Visibility.Collapsed;
+
+        bool avoid = _draft.AvoidNativeTaskbar;
+        MapEdgeBottom.Margin = new Thickness(0, 0, 0, (avoid && taskbarEdge == DockPosition.Bottom) ? 22 : 6);
+        MapEdgeTop.Margin = new Thickness(0, (avoid && taskbarEdge == DockPosition.Top) ? 22 : 6, 0, 0);
+        MapEdgeLeft.Margin = new Thickness((avoid && taskbarEdge == DockPosition.Left) ? 28 : 6, 0, 0, 0);
+        MapEdgeRight.Margin = new Thickness(0, 0, (avoid && taskbarEdge == DockPosition.Right) ? 28 : 6, 0);
+
+        HighlightMapEdge(MapEdgeTop, _draft.Position == DockPosition.Top);
+        HighlightMapEdge(MapEdgeBottom, _draft.Position == DockPosition.Bottom);
+        HighlightMapEdge(MapEdgeLeft, _draft.Position == DockPosition.Left);
+        HighlightMapEdge(MapEdgeRight, _draft.Position == DockPosition.Right);
+
+        string tbDesc = taskbarEdge.HasValue ? $"原生任务栏：{FormatEdgeName(taskbarEdge.Value)}" : "原生任务栏：自动隐藏/未占用";
+        VisualMonitorInfoText.Text = $"{tbDesc} · 停靠：{FormatEdgeName(_draft.Position)}";
+    }
+
+    private static void HighlightMapEdge(Border pad, bool isSelected)
+    {
+        pad.Background = isSelected
+            ? new SolidColorBrush(Color.FromArgb(185, 77, 163, 255))
+            : new SolidColorBrush(Color.FromArgb(95, 28, 34, 48));
+        pad.BorderBrush = isSelected
+            ? new SolidColorBrush(Colors.White)
+            : new SolidColorBrush(Color.FromArgb(110, 255, 255, 255));
+        pad.BorderThickness = new Thickness(isSelected ? 1.5 : 1.0);
+    }
+
+    private void UpdateLiveDockPreview()
+    {
+        var t = _editingTheme;
+        byte fillAlpha = (byte)Math.Clamp((int)Math.Round(t.Background.FillOpacity * 255), 10, 250);
+        var cStart = ParseColor(t.Background.GradientStart, Color.FromRgb(34, 38, 48));
+        var cEnd = ParseColor(t.Background.GradientEnd, Color.FromRgb(22, 25, 33));
+        PreviewGlassCapsule.Background = new LinearGradientBrush(
+            Color.FromArgb(fillAlpha, cStart.R, cStart.G, cStart.B),
+            Color.FromArgb((byte)Math.Max(8, fillAlpha - 14), cEnd.R, cEnd.G, cEnd.B),
+            t.Background.GradientAngle);
+
+        byte bAlpha = (byte)Math.Clamp((int)Math.Round(t.Border.Opacity * 255), 0, 255);
+        var bCol = ParseColor(t.Border.Color, Colors.White);
+        PreviewGlassCapsule.BorderBrush = new SolidColorBrush(Color.FromArgb(bAlpha, bCol.R, bCol.G, bCol.B));
+        PreviewGlassCapsule.BorderThickness = new Thickness(t.Border.Thickness);
+        PreviewGlassCapsule.CornerRadius = new CornerRadius(t.Border.CornerRadius);
+        PreviewGlassCapsule.Opacity = _draft.Opacity;
+
+        if (t.Shadow.Enabled)
+        {
+            PreviewGlassCapsule.Effect = new DropShadowEffect
+            {
+                Color = ParseColor(t.Shadow.Color, Colors.Black),
+                BlurRadius = t.Shadow.BlurRadius,
+                ShadowDepth = t.Shadow.Depth,
+                Opacity = t.Shadow.Opacity,
+                Direction = 270
+            };
+        }
+        else
+        {
+            PreviewGlassCapsule.Effect = null;
+        }
+
+        var textBrush = new SolidColorBrush(ParseColor(t.Elements.TextColor, Colors.White));
+        PreviewProfileText.Foreground = textBrush;
+        PreviewUtilityIcons.Foreground = textBrush;
+
+        var hoverCol = ParseColor(t.Elements.HoverBackground, Colors.White);
+        byte hAlpha = (byte)Math.Clamp((int)Math.Round(t.Elements.HoverOpacity * 255), 10, 180);
+        PreviewTile1.Background = new SolidColorBrush(Color.FromArgb(hAlpha, hoverCol.R, hoverCol.G, hoverCol.B));
+        PreviewTile1.CornerRadius = new CornerRadius(t.Elements.IconTileCornerRadius);
+        PreviewTile2.CornerRadius = new CornerRadius(t.Elements.IconTileCornerRadius);
+        PreviewTile3.CornerRadius = new CornerRadius(t.Elements.IconTileCornerRadius);
+
+        var divCol = ParseColor(t.Elements.DividerColor, Colors.White);
+        byte dAlpha = (byte)Math.Clamp((int)Math.Round(t.Elements.DividerOpacity * 255), 10, 255);
+        PreviewDivider.Background = new SolidColorBrush(Color.FromArgb(dAlpha, divCol.R, divCol.G, divCol.B));
+    }
+
+    private void RebuildThemeGallery()
+    {
+        ThemePresetsGallery.Children.Clear();
+        foreach (var preset in _availableThemes)
+        {
+            bool isSelected = string.Equals(_draft.ActiveThemeId, preset.Id, StringComparison.OrdinalIgnoreCase);
+
+            var cStart = ParseColor(preset.Background.GradientStart, Color.FromRgb(34, 38, 48));
+            var cEnd = ParseColor(preset.Background.GradientEnd, Color.FromRgb(22, 25, 33));
+            var bCol = ParseColor(preset.Border.Color, Colors.White);
+            var tCol = ParseColor(preset.Elements.TextColor, Colors.White);
+
+            var miniCapsule = new Border
+            {
+                Height = 26,
+                CornerRadius = new CornerRadius(Math.Min(10, preset.Border.CornerRadius / 2.0)),
+                BorderThickness = new Thickness(Math.Max(0.8, preset.Border.Thickness)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp((int)(preset.Border.Opacity * 255), 40, 255), bCol.R, bCol.G, bCol.B)),
+                Background = new LinearGradientBrush(
+                    Color.FromArgb((byte)Math.Clamp((int)(preset.Background.FillOpacity * 255), 60, 240), cStart.R, cStart.G, cStart.B),
+                    Color.FromArgb((byte)Math.Clamp((int)(preset.Background.FillOpacity * 230), 50, 230), cEnd.R, cEnd.G, cEnd.B),
+                    preset.Background.GradientAngle),
+                Margin = new Thickness(0, 0, 0, 6),
+                Child = new TextBlock
+                {
+                    Text = "●  ●  ●  |",
+                    Foreground = new SolidColorBrush(tCol),
+                    FontSize = 10,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+
+            var cardBody = new StackPanel();
+            cardBody.Children.Add(miniCapsule);
+            cardBody.Children.Add(new TextBlock
+            {
+                Text = preset.Name,
+                FontSize = 11.5,
+                FontWeight = isSelected ? FontWeights.Bold : FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Colors.White),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            cardBody.Children.Add(new TextBlock
+            {
+                Text = preset.IsBuiltIn ? "官方预设" : "自定义主题",
+                FontSize = 10,
+                Foreground = new SolidColorBrush(isSelected ? Color.FromRgb(122, 192, 255) : Color.FromRgb(155, 166, 190))
+            });
+
+            var card = new Border
+            {
+                Width = 148,
+                Padding = new Thickness(10, 8, 10, 8),
+                Margin = new Thickness(0, 0, 8, 8),
+                CornerRadius = new CornerRadius(10),
+                Cursor = Cursors.Hand,
+                Background = new SolidColorBrush(isSelected ? Color.FromRgb(30, 46, 72) : Color.FromRgb(22, 27, 38)),
+                BorderBrush = new SolidColorBrush(isSelected ? Color.FromRgb(77, 163, 255) : Color.FromRgb(46, 55, 75)),
+                BorderThickness = new Thickness(isSelected ? 1.5 : 1),
+                ToolTip = preset.Description,
+                Child = cardBody
+            };
+
+            var capturedPreset = preset;
+            card.MouseLeftButtonUp += (_, _) => SelectThemePreset(capturedPreset);
+            ThemePresetsGallery.Children.Add(card);
+        }
+    }
+
+    private void SelectThemePreset(DockThemeDefinition preset)
+    {
+        _draft.ActiveThemeId = preset.Id;
+        _draft.CustomTheme = null;
+        _editingTheme = preset.Clone();
+        _editingTheme.Normalize();
+
+        bool prev = _isLoadingUi;
+        _isLoadingUi = true;
+        LoadThemeIntoEditor(_editingTheme);
+        UpdateSliderLabels();
+        UpdateLiveDockPreview();
+        RebuildThemeGallery();
+        _isLoadingUi = prev;
+
+        ApplyDraftLive(persist: true);
+    }
+
+    private void RebuildStartupProfilesChecklist()
+    {
+        StartupProfilesChecklistPanel.Children.Clear();
+        if (_draft.LaunchProfiles.Count == 0)
+        {
+            StartupProfilesChecklistPanel.Children.Add(new TextBlock
+            {
+                Text = "（暂无已保存工作方案，请前往【多方案有序启动】页创建）",
+                Foreground = new SolidColorBrush(Color.FromRgb(155, 166, 190)),
+                FontSize = 12
+            });
+            return;
+        }
+
+        foreach (var profile in _draft.LaunchProfiles)
+        {
+            var captured = profile;
+            var cb = new CheckBox
+            {
+                Content = $"{profile.Name}（{profile.Items.Count} 项 · 延迟 {profile.StartupDelaySeconds} 秒）",
+                IsChecked = profile.AutoLaunchOnStartup,
+                Margin = new Thickness(0, 3, 0, 3)
+            };
+            cb.Checked += (_, _) =>
+            {
+                if (_isLoadingUi) return;
+                captured.AutoLaunchOnStartup = true;
+                ProfilesList.Items.Refresh();
+                if (SelectedProfile == captured) ProfileAutoLaunchCheck.IsChecked = true;
+                ApplyDraftLive();
+            };
+            cb.Unchecked += (_, _) =>
+            {
+                if (_isLoadingUi) return;
+                captured.AutoLaunchOnStartup = false;
+                ProfilesList.Items.Refresh();
+                if (SelectedProfile == captured) ProfileAutoLaunchCheck.IsChecked = false;
+                ApplyDraftLive();
+            };
+            StartupProfilesChecklistPanel.Children.Add(cb);
         }
     }
 
@@ -184,8 +444,10 @@ public partial class SettingsWindow : Window
         OpacityVal.Text = $"{(int)Math.Round(OpacitySlider.Value * 100)}%";
         GlassFillVal.Text = $"{(int)Math.Round(GlassFillSlider.Value * 100)}%";
         BorderOpacityVal.Text = $"{(int)Math.Round(BorderOpacitySlider.Value * 100)}%";
+        BorderThicknessVal.Text = $"{BorderThicknessSlider.Value:0.0} px";
         CornerRadiusVal.Text = $"{(int)Math.Round(CornerRadiusSlider.Value)} px";
         EdgeOffsetVal.Text = $"{(int)Math.Round(EdgeOffsetSlider.Value)} px";
+        TaskbarGapVal.Text = $"{(int)Math.Round(TaskbarGapSlider.Value)} px";
 
         EdgeThicknessVal.Text = $"{(int)Math.Round(EdgeThicknessSlider.Value)} px";
         EdgeDelayVal.Text = $"{(int)Math.Round(EdgeDelaySlider.Value)} ms";
@@ -207,58 +469,69 @@ public partial class SettingsWindow : Window
     {
         if (_isLoadingUi) return;
 
-        // Read Page 1
-        if (PosTopRadio.IsChecked == true) _draft.Position = DockPosition.Top;
-        else if (PosBottomRadio.IsChecked == true) _draft.Position = DockPosition.Bottom;
-        else if (PosLeftRadio.IsChecked == true) _draft.Position = DockPosition.Left;
-        else if (PosRightRadio.IsChecked == true) _draft.Position = DockPosition.Right;
-
         if (PrimaryMonitorCombo.SelectedItem is ComboBoxItem pm && pm.Tag is int mIdx)
             _draft.MonitorIndex = mIdx;
+
+        _draft.AvoidNativeTaskbar = AvoidTaskbarCheck.IsChecked == true;
+        _draft.TaskbarExtraGapPx = (int)Math.Round(TaskbarGapSlider.Value);
+        TaskbarGapSlider.IsEnabled = _draft.AvoidNativeTaskbar;
 
         _draft.EnableAdaptiveEdgeSummon = AdaptiveEdgeCheck.IsChecked == true;
         _draft.AdaptiveFollowCursorPosition = AdaptiveFollowCursorCheck.IsChecked == true;
         AdaptiveFollowCursorCheck.IsEnabled = _draft.EnableAdaptiveEdgeSummon;
 
-        if (ThemeCombo.SelectedItem is ComboBoxItem ti && Enum.TryParse<GlassTheme>(ti.Tag?.ToString(), out var theme))
-            _draft.Theme = theme;
-
         _draft.IconSize = Math.Round(IconSizeSlider.Value);
         _draft.DockScale = Math.Round(DockScaleSlider.Value, 2);
         _draft.Opacity = Math.Round(OpacitySlider.Value, 2);
-        _draft.GlassFillOpacity = Math.Round(GlassFillSlider.Value, 2);
-        _draft.BorderOpacity = Math.Round(BorderOpacitySlider.Value, 2);
-        _draft.CornerRadius = Math.Round(CornerRadiusSlider.Value);
+        _draft.GlassFillOpacity = Math.Round(_editingTheme.Background.FillOpacity, 2);
+        _draft.BorderOpacity = Math.Round(_editingTheme.Border.Opacity, 2);
+        _draft.CornerRadius = Math.Round(_editingTheme.Border.CornerRadius);
         _draft.EdgeOffsetPx = (int)Math.Round(EdgeOffsetSlider.Value);
+
         if (!_draft.EnableMultiDock && _draft.Docks.Count > 0)
         {
             _draft.Docks[0].Position = _draft.Position;
             _draft.Docks[0].MonitorIndex = _draft.MonitorIndex;
             _draft.Docks[0].EdgeOffsetPx = _draft.EdgeOffsetPx;
         }
+
         _draft.ShowLabels = ShowLabelsCheck.IsChecked == true;
         _draft.EnableHoverZoom = HoverZoomCheck.IsChecked == true;
 
-        // Read Page 2 master flag
         _draft.EnableMultiDock = EnableMultiDockCheck.IsChecked == true;
 
-        // Read Page 3
         _draft.Mode = GameModeRadio.IsChecked == true ? AppMode.Game : AppMode.Work;
         _draft.AllowFloatAboveNonFullscreen = AllowFloatNonFsCheck.IsChecked == true;
         _draft.AllowFloatAboveBorderlessFullscreen = AllowFloatBorderlessCheck.IsChecked == true;
         AllowFloatBorderlessCheck.IsEnabled = _draft.AllowFloatAboveNonFullscreen;
 
-        if (SummonEdgeRadio.IsChecked == true) _draft.SummonMode = SummonMode.EdgeHover;
-        else if (SummonActiveRadio.IsChecked == true) _draft.SummonMode = SummonMode.ActiveTrigger;
-        else if (SummonAlwaysRadio.IsChecked == true) _draft.SummonMode = SummonMode.AlwaysVisible;
-        else _draft.SummonMode = SummonMode.Both;
+        if (SummonEdgeRadio.IsChecked == true)
+        {
+            _draft.SummonMode = SummonMode.EdgeHover;
+            SyncAlwaysShowVisualOnly(false);
+        }
+        else if (SummonActiveRadio.IsChecked == true)
+        {
+            _draft.SummonMode = SummonMode.ActiveTrigger;
+            SyncAlwaysShowVisualOnly(false);
+        }
+        else if (SummonAlwaysRadio.IsChecked == true)
+        {
+            _draft.SummonMode = SummonMode.AlwaysVisible;
+            SyncAlwaysShowVisualOnly(true);
+        }
+        else
+        {
+            _draft.SummonMode = SummonMode.Both;
+            SyncAlwaysShowVisualOnly(false);
+        }
 
         _draft.EdgeTriggerThicknessPx = (int)Math.Round(EdgeThicknessSlider.Value);
         _draft.EdgeHoverDelayMs = (int)Math.Round(EdgeDelaySlider.Value);
         _draft.AutoHideDelayMs = (int)Math.Round(AutoHideDelaySlider.Value);
         _draft.StartMinimizedToTray = StartMinimizedCheck.IsChecked == true;
+        _draft.RunStartupProfilesOnNormalLaunch = RunStartupProfilesOnNormalCheck.IsChecked == true;
 
-        // Read Page 5
         _draft.EnableFrequentItems = EnableFrequentCheck.IsChecked == true;
         _draft.FrequentMaxCount = (int)Math.Round(FrequentMaxSlider.Value);
         _draft.FrequentIncludeApps = FreqAppsCheck.IsChecked == true;
@@ -267,12 +540,195 @@ public partial class SettingsWindow : Window
 
         UpdateModeBadges();
         UpdateSliderLabels();
+        UpdateVisualScreenMap();
+        UpdateLiveDockPreview();
         UpdateTriggerPanelsVisibility();
 
         _controller.ApplyUpdatedSettings(_draft.Clone(), persist);
         if (persist)
         {
             SaveStatusText.Text = $"✓ 已自动保存 ({DateTime.Now:HH:mm:ss})";
+        }
+    }
+
+    // ==================== VISUAL SCREEN MAP CLICKS ====================
+    private void MapEdgeTop_Click(object sender, MouseButtonEventArgs e) => SetPrimaryPosition(DockPosition.Top);
+    private void MapEdgeBottom_Click(object sender, MouseButtonEventArgs e) => SetPrimaryPosition(DockPosition.Bottom);
+    private void MapEdgeLeft_Click(object sender, MouseButtonEventArgs e) => SetPrimaryPosition(DockPosition.Left);
+    private void MapEdgeRight_Click(object sender, MouseButtonEventArgs e) => SetPrimaryPosition(DockPosition.Right);
+
+    private void SetPrimaryPosition(DockPosition pos)
+    {
+        _draft.Position = pos;
+        UpdateVisualScreenMap();
+        ApplyDraftLive(persist: true);
+    }
+
+    private void AlwaysShowDockCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingUi) return;
+        bool on = AlwaysShowDockCheck.IsChecked == true;
+        SyncAlwaysShowToggles(on);
+    }
+
+    private void AlwaysShowDockMirror_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingUi) return;
+        bool on = AlwaysShowDockCheckMirror.IsChecked == true;
+        SyncAlwaysShowToggles(on);
+    }
+
+    private void SyncAlwaysShowVisualOnly(bool alwaysOn)
+    {
+        _draft.AlwaysShowDock = alwaysOn;
+        bool prev = _isLoadingUi;
+        _isLoadingUi = true;
+        AlwaysShowDockCheck.IsChecked = alwaysOn;
+        AlwaysShowDockCheckMirror.IsChecked = alwaysOn;
+        _isLoadingUi = prev;
+    }
+
+    private void SyncAlwaysShowToggles(bool alwaysOn)
+    {
+        _draft.AlwaysShowDock = alwaysOn;
+        bool prev = _isLoadingUi;
+        _isLoadingUi = true;
+        AlwaysShowDockCheck.IsChecked = alwaysOn;
+        AlwaysShowDockCheckMirror.IsChecked = alwaysOn;
+        if (alwaysOn)
+        {
+            SummonAlwaysRadio.IsChecked = true;
+        }
+        else if (SummonAlwaysRadio.IsChecked == true)
+        {
+            SummonBothRadio.IsChecked = true;
+            _draft.SummonMode = SummonMode.Both;
+        }
+        _isLoadingUi = prev;
+        ApplyDraftLive(persist: true);
+    }
+
+    // ==================== STANDARDIZED THEME STUDIO ====================
+    private void ThemeParam_Changed(object sender, EventArgs e)
+    {
+        if (_isLoadingUi || !IsLoaded) return;
+        _editingTheme.Background.FillOpacity = Math.Round(GlassFillSlider.Value, 2);
+        _editingTheme.Background.GradientAngle = Math.Round(ThemeAngleSlider.Value);
+        _editingTheme.Border.Opacity = Math.Round(BorderOpacitySlider.Value, 2);
+        _editingTheme.Border.Thickness = Math.Round(BorderThicknessSlider.Value, 1);
+        _editingTheme.Border.CornerRadius = Math.Round(CornerRadiusSlider.Value);
+        _editingTheme.Shadow.Enabled = ThemeShadowEnabledCheck.IsChecked == true;
+
+        _draft.CustomTheme = _editingTheme.Clone();
+        UpdateSliderLabels();
+        UpdateLiveDockPreview();
+        ApplyDraftLive(persist: true);
+    }
+
+    private void ThemeMetaText_Changed(object sender, TextChangedEventArgs e)
+    {
+        if (_isLoadingUi || !IsLoaded) return;
+        _editingTheme.Name = string.IsNullOrWhiteSpace(ThemeNameBox.Text) ? "自定义主题" : ThemeNameBox.Text.Trim();
+        _draft.CustomTheme = _editingTheme.Clone();
+    }
+
+    private void ThemeColorHex_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingUi || !IsLoaded) return;
+        _editingTheme.Background.GradientStart = DockThemeDefinition.NormalizeHexColor(BgStartHexBox.Text, _editingTheme.Background.GradientStart);
+        _editingTheme.Background.GradientEnd = DockThemeDefinition.NormalizeHexColor(BgEndHexBox.Text, _editingTheme.Background.GradientEnd);
+        _editingTheme.Border.Color = DockThemeDefinition.NormalizeHexColor(BorderColorHexBox.Text, _editingTheme.Border.Color);
+        _editingTheme.Elements.TextColor = DockThemeDefinition.NormalizeHexColor(TextColorHexBox.Text, _editingTheme.Elements.TextColor);
+
+        BgStartHexBox.Text = _editingTheme.Background.GradientStart;
+        BgEndHexBox.Text = _editingTheme.Background.GradientEnd;
+        BorderColorHexBox.Text = _editingTheme.Border.Color;
+        TextColorHexBox.Text = _editingTheme.Elements.TextColor;
+
+        _draft.CustomTheme = _editingTheme.Clone();
+        UpdateColorSwatches();
+        UpdateLiveDockPreview();
+        ApplyDraftLive(persist: true);
+    }
+
+    private void PickBgStartColor_Click(object sender, MouseButtonEventArgs e) => PickColorFor(c => { _editingTheme.Background.GradientStart = c; BgStartHexBox.Text = c; }, _editingTheme.Background.GradientStart);
+    private void PickBgEndColor_Click(object sender, MouseButtonEventArgs e) => PickColorFor(c => { _editingTheme.Background.GradientEnd = c; BgEndHexBox.Text = c; }, _editingTheme.Background.GradientEnd);
+    private void PickBorderColor_Click(object sender, MouseButtonEventArgs e) => PickColorFor(c => { _editingTheme.Border.Color = c; BorderColorHexBox.Text = c; }, _editingTheme.Border.Color);
+    private void PickTextColor_Click(object sender, MouseButtonEventArgs e) => PickColorFor(c => { _editingTheme.Elements.TextColor = c; TextColorHexBox.Text = c; }, _editingTheme.Elements.TextColor);
+
+    private void PickColorFor(Action<string> applyHex, string currentHex)
+    {
+        var current = ParseColor(currentHex, Colors.White);
+        using var dlg = new Forms.ColorDialog
+        {
+            FullOpen = true,
+            Color = System.Drawing.Color.FromArgb(current.R, current.G, current.B)
+        };
+        if (dlg.ShowDialog() == Forms.DialogResult.OK)
+        {
+            string hex = $"#{dlg.Color.R:X2}{dlg.Color.G:X2}{dlg.Color.B:X2}";
+            applyHex(hex);
+            _draft.CustomTheme = _editingTheme.Clone();
+            UpdateColorSwatches();
+            UpdateLiveDockPreview();
+            ApplyDraftLive(persist: true);
+        }
+    }
+
+    private void SaveCustomTheme_Click(object sender, RoutedEventArgs e)
+    {
+        var toSave = _editingTheme.Clone();
+        toSave.Name = string.IsNullOrWhiteSpace(ThemeNameBox.Text) ? "我的自定义主题" : ThemeNameBox.Text.Trim();
+        if (toSave.IsBuiltIn || DockThemeDefinition.CreateBuiltInPresets().Any(p => p.Id.Equals(toSave.Id, StringComparison.OrdinalIgnoreCase)))
+        {
+            toSave.Id = "custom-" + DateTime.Now.ToString("yyyyMMddHHmmss");
+        }
+        toSave.IsBuiltIn = false;
+        string savedPath = _controller.ThemeService.SaveUserTheme(toSave);
+
+        _availableThemes = _controller.ThemeService.LoadAllThemes();
+        _draft.ActiveThemeId = toSave.Id;
+        _draft.CustomTheme = null;
+        _editingTheme = toSave.Clone();
+        RebuildThemeGallery();
+        ApplyDraftLive(persist: true);
+        SaveStatusText.Text = $"✓ 已保存主题: {toSave.Name}";
+        MessageBox.Show(this, $"自定义主题已保存至：\n{savedPath}", "主题保存成功", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private void ImportTheme_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "导入 GlassDock 标准化主题文件 (.gtheme.json)",
+            Filter = "GlassDock 主题文件 (*.gtheme.json;*.json)|*.gtheme.json;*.json"
+        };
+        if (dlg.ShowDialog(this) == true)
+        {
+            var imported = _controller.ThemeService.ImportThemeFile(dlg.FileName);
+            if (imported is null)
+            {
+                MessageBox.Show(this, "主题文件格式无效，请检查是否符合 GlassDock .gtheme.json 规范。", "导入失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            _availableThemes = _controller.ThemeService.LoadAllThemes();
+            SelectThemePreset(imported);
+            SaveStatusText.Text = $"✓ 已导入主题: {imported.Name}";
+        }
+    }
+
+    private void ExportTheme_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new SaveFileDialog
+        {
+            Title = "导出 GlassDock 标准化主题文件 (.gtheme.json)",
+            Filter = "GlassDock 主题文件 (*.gtheme.json)|*.gtheme.json",
+            FileName = $"{_editingTheme.Id}.gtheme.json"
+        };
+        if (dlg.ShowDialog(this) == true)
+        {
+            _controller.ThemeService.ExportThemeFile(_editingTheme, dlg.FileName);
+            SaveStatusText.Text = "✓ 已导出 .gtheme.json";
         }
     }
 
@@ -595,11 +1051,12 @@ public partial class SettingsWindow : Window
         if (_isLoadingUi) return;
         bool want = AutoStartCheck.IsChecked == true;
         _draft.AutoStartWithWindows = want;
+        _draft.HasPromptedAutoStart = true;
         bool ok = _controller.AutoStartService.SetEnabled(want);
         if (!ok && want)
         {
             MessageBox.Show(this,
-                "当前可能以开发托管模式运行，未能写入开机自启项。打包为独立 GlassDock.exe 后即可正常启用开机自启动。",
+                "当前可能以开发托管模式运行，未能写入开机自启项。请直接运行发布后的 GlassDock.exe 开启开机自启动。",
                 "开机自启动提示", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         ApplyDraftLive();
@@ -760,6 +1217,7 @@ public partial class SettingsWindow : Window
             ProfilesList.SelectedIndex = Math.Clamp(idx < 0 ? 0 : idx, 0, _draft.LaunchProfiles.Count - 1);
         }
         LoadSelectedProfileIntoEditor();
+        RebuildStartupProfilesChecklist();
     }
 
     private void ProfilesList_SelectionChanged(object sender, SelectionChangedEventArgs e) => LoadSelectedProfileIntoEditor();
@@ -781,6 +1239,8 @@ public partial class SettingsWindow : Window
             ProfileNameBox.Text = profile.Name;
             ProfileDescBox.Text = profile.Description;
             ProfileShowOnDockCheck.IsChecked = profile.ShowOnDock;
+            ProfileAutoLaunchCheck.IsChecked = profile.AutoLaunchOnStartup;
+            ProfileStartupDelayBox.Text = profile.StartupDelaySeconds.ToString();
             SelectComboByTag(ProfileColorCombo, profile.AccentColor);
             RefreshProfileItemsGrid();
         }
@@ -805,10 +1265,15 @@ public partial class SettingsWindow : Window
         SelectedProfile.Name = string.IsNullOrWhiteSpace(ProfileNameBox.Text) ? "未命名方案" : ProfileNameBox.Text.Trim();
         SelectedProfile.Description = ProfileDescBox.Text.Trim();
         SelectedProfile.ShowOnDock = ProfileShowOnDockCheck.IsChecked == true;
+        SelectedProfile.AutoLaunchOnStartup = ProfileAutoLaunchCheck.IsChecked == true;
+        if (int.TryParse(ProfileStartupDelayBox.Text.Trim(), out int sec))
+            SelectedProfile.StartupDelaySeconds = Math.Clamp(sec, 0, 120);
+
         if (ProfileColorCombo.SelectedItem is ComboBoxItem ci && ci.Tag is string hex)
             SelectedProfile.AccentColor = hex;
 
         ProfilesList.Items.Refresh();
+        RebuildStartupProfilesChecklist();
         ApplyDraftLive();
     }
 
@@ -869,6 +1334,7 @@ public partial class SettingsWindow : Window
         {
             SelectedProfile.Items.Add(dlg.ResultProfileItem);
             RefreshProfileItemsGrid();
+            RebuildStartupProfilesChecklist();
             ApplyDraftLive();
         }
     }
@@ -939,6 +1405,7 @@ public partial class SettingsWindow : Window
         if (SelectedProfile is null || ProfileItemsGrid.SelectedItem is not ProfileLaunchItem item) return;
         SelectedProfile.Items.RemoveAll(x => x.Id == item.Id);
         RefreshProfileItemsGrid();
+        RebuildStartupProfilesChecklist();
         ApplyDraftLive();
     }
 
@@ -1028,6 +1495,7 @@ public partial class SettingsWindow : Window
             DelayAfterMs = 350
         });
         RefreshProfileItemsGrid();
+        RebuildStartupProfilesChecklist();
         ApplyDraftLive();
         SaveStatusText.Text = $"✓ 已添加到方案“{profile.Name}”";
     }
@@ -1049,6 +1517,26 @@ public partial class SettingsWindow : Window
     }
 
     // ==================== HELPERS ====================
+    private static string FormatEdgeName(DockPosition pos) => pos switch
+    {
+        DockPosition.Bottom => "底部",
+        DockPosition.Top => "顶部",
+        DockPosition.Left => "左侧",
+        DockPosition.Right => "右侧",
+        _ => pos.ToString()
+    };
+
+    private static Color ParseColor(string hex, Color fallback)
+    {
+        try
+        {
+            if (ColorConverter.ConvertFromString(hex) is Color c)
+                return c;
+        }
+        catch { }
+        return fallback;
+    }
+
     private static void SelectComboByTag(ComboBox combo, string tagValue)
     {
         foreach (ComboBoxItem item in combo.Items)

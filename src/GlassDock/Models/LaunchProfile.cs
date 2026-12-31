@@ -51,6 +51,17 @@ public sealed class LaunchProfile
     public string Description { get; set; } = string.Empty;
     public string AccentColor { get; set; } = "#4DA3FF";
     public bool ShowOnDock { get; set; } = true;
+
+    /// <summary>
+    /// If true, this profile automatically runs when GlassDock starts with Windows (or on app startup if configured).
+    /// </summary>
+    public bool AutoLaunchOnStartup { get; set; } = false;
+
+    /// <summary>
+    /// Optional delay in seconds before auto-launching this profile at startup.
+    /// </summary>
+    public int StartupDelaySeconds { get; set; } = 3;
+
     public List<ProfileLaunchItem> Items { get; set; } = [];
 
     public LaunchProfile Clone() => new()
@@ -60,8 +71,14 @@ public sealed class LaunchProfile
         Description = Description,
         AccentColor = AccentColor,
         ShowOnDock = ShowOnDock,
+        AutoLaunchOnStartup = AutoLaunchOnStartup,
+        StartupDelaySeconds = StartupDelaySeconds,
         Items = Items.Select(i => i.Clone()).ToList()
     };
+
+    public string StartupBadge => AutoLaunchOnStartup
+        ? $"⚡ 开机自启 (+{StartupDelaySeconds}s)"
+        : "手动启动";
 
     /// <summary>
     /// Returns items sorted strictly by LaunchOrder ascending (stable tie-break by Id).

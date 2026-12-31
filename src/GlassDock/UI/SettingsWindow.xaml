@@ -2,16 +2,16 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="GlassDock 图形化配置中心"
-        Width="1040"
-        Height="720"
-        MinWidth="880"
-        MinHeight="600"
+        Width="1100"
+        Height="760"
+        MinWidth="920"
+        MinHeight="640"
         WindowStartupLocation="CenterScreen"
         Background="#11141C"
         Closing="Window_Closing">
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="220"/>
+            <ColumnDefinition Width="228"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
@@ -24,8 +24,15 @@
             <DockPanel LastChildFill="False">
                 <!-- App Brand Header -->
                 <StackPanel DockPanel.Dock="Top" Margin="6,0,6,18">
-                    <TextBlock Text="GlassDock" FontSize="20" FontWeight="Bold" Foreground="#FFFFFF"/>
-                    <TextBlock Text="Windows 原生透明扁平工具栏" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3,0,0"/>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="28" Height="28" CornerRadius="8" Background="#2563EB" Margin="0,0,9,0">
+                            <TextBlock Text="❖" FontSize="15" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel>
+                            <TextBlock Text="GlassDock" FontSize="18" FontWeight="Bold" Foreground="#FFFFFF"/>
+                            <TextBlock Text="Windows 原生透明工具栏" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}"/>
+                        </StackPanel>
+                    </StackPanel>
                     <Border x:Name="ModeStatusBadge"
                             Margin="0,12,0,0"
                             Padding="10,6"
@@ -43,9 +50,9 @@
 
                 <!-- Navigation Tabs -->
                 <StackPanel DockPanel.Dock="Top">
-                    <RadioButton x:Name="NavAppearance" Content="🎨  外观与位置" Style="{StaticResource NavTabStyle}" IsChecked="True" Checked="NavTab_Checked"/>
-                    <RadioButton x:Name="NavMultiDock" Content="🧩  多工具栏管理" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
-                    <RadioButton x:Name="NavModes" Content="⚡  工作/游戏模式与唤出" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
+                    <RadioButton x:Name="NavAppearance" Content="🎨  位置与外观主题" Style="{StaticResource NavTabStyle}" IsChecked="True" Checked="NavTab_Checked"/>
+                    <RadioButton x:Name="NavMultiDock" Content="🧩  多工具栏布局" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
+                    <RadioButton x:Name="NavModes" Content="⚡  模式、唤出与自启" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
                     <RadioButton x:Name="NavItems" Content="📁  全局工具栏项目" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
                     <RadioButton x:Name="NavFrequent" Content="🔥  常用自动读取" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
                     <RadioButton x:Name="NavProfiles" Content="🚀  多方案有序启动" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
@@ -68,124 +75,342 @@
 
         <!-- Main Right Content Area -->
         <Grid Grid.Column="1" Margin="22,18,22,18">
-            <!-- ==================== PAGE 1: APPEARANCE & POSITION ==================== -->
+            <!-- ==================== PAGE 1: VISUAL POSITION & THEME STUDIO ==================== -->
             <ScrollViewer x:Name="PageAppearance" VerticalScrollBarVisibility="Auto">
                 <StackPanel>
-                    <TextBlock Text="外观与出现位置" FontSize="21" FontWeight="Bold" Margin="0,0,0,4"/>
-                    <TextBlock Text="自定义 macOS 风格透明扁平边框、工具栏大小、透明度以及屏幕边缘位置与自适应唤出。"
-                               Foreground="{StaticResource TextSecondaryBrush}" FontSize="12.5" Margin="0,0,0,16"/>
+                    <TextBlock Text="屏幕位置、避让任务栏与美术主题工坊" FontSize="21" FontWeight="Bold" Margin="0,0,0,4"/>
+                    <TextBlock Text="直接在下方图形化屏幕示意图点击停靠边缘，并实时预览和自定义标准化 .gtheme.json 工具栏美术风格。"
+                               Foreground="{StaticResource TextSecondaryBrush}" FontSize="12.5" Margin="0,0,0,14"/>
 
-                    <!-- Position & Adaptive Spawn Card -->
+                    <!-- Graphical Monitor Diagram + Taskbar Avoidance + Always Visible -->
                     <Border Style="{StaticResource SettingsCardStyle}">
-                        <StackPanel>
-                            <TextBlock Text="屏幕出现位置与自适应停靠" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="320"/>
+                                <ColumnDefinition Width="20"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
 
-                            <Grid Margin="0,0,0,12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="16"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
+                            <!-- Visual Interactive Desktop Monitor Diagram -->
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="点击屏幕四边选择停靠位置" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,8"/>
+                                <Border Height="190"
+                                        CornerRadius="12"
+                                        BorderBrush="#465573"
+                                        BorderThickness="2"
+                                        ClipToBounds="True">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                            <GradientStop Color="#1F3254" Offset="0"/>
+                                            <GradientStop Color="#2B244B" Offset="0.55"/>
+                                            <GradientStop Color="#17243D" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                    <Grid>
+                                        <!-- Detected Windows Native Taskbar Indicator -->
+                                        <Border x:Name="VisualTaskbarBottom" Height="16" VerticalAlignment="Bottom" Background="#88090C12" BorderBrush="#40FFFFFF" BorderThickness="0,1,0,0" Visibility="Visible">
+                                            <TextBlock Text="Windows 原生任务栏" FontSize="9" Foreground="#AAB7CF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <Border x:Name="VisualTaskbarTop" Height="16" VerticalAlignment="Top" Background="#88090C12" BorderBrush="#40FFFFFF" BorderThickness="0,0,0,1" Visibility="Collapsed">
+                                            <TextBlock Text="Windows 原生任务栏" FontSize="9" Foreground="#AAB7CF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <Border x:Name="VisualTaskbarLeft" Width="22" HorizontalAlignment="Left" Background="#88090C12" BorderBrush="#40FFFFFF" BorderThickness="0,0,1,0" Visibility="Collapsed"/>
+                                        <Border x:Name="VisualTaskbarRight" Width="22" HorizontalAlignment="Right" Background="#88090C12" BorderBrush="#40FFFFFF" BorderThickness="1,0,0,0" Visibility="Collapsed"/>
 
-                                <StackPanel Grid.Column="0">
-                                    <TextBlock Text="默认停靠边缘（上下左右）" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,0,0,6"/>
-                                    <UniformGrid Columns="4">
-                                        <RadioButton x:Name="PosTopRadio" Content="顶部" GroupName="PrimaryPos" Margin="0,0,6,0" Checked="LiveSetting_Changed"/>
-                                        <RadioButton x:Name="PosBottomRadio" Content="底部" GroupName="PrimaryPos" Margin="0,0,6,0" Checked="LiveSetting_Changed"/>
-                                        <RadioButton x:Name="PosLeftRadio" Content="左侧" GroupName="PrimaryPos" Margin="0,0,6,0" Checked="LiveSetting_Changed"/>
-                                        <RadioButton x:Name="PosRightRadio" Content="右侧" GroupName="PrimaryPos" Checked="LiveSetting_Changed"/>
-                                    </UniformGrid>
-                                </StackPanel>
+                                        <!-- Clickable Edge Zones for GlassDock -->
+                                        <Border x:Name="MapEdgeTop" Height="26" Width="134" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,8,0,0"
+                                                CornerRadius="8" Background="#55222630" BorderBrush="#66FFFFFF" BorderThickness="1" Cursor="Hand"
+                                                MouseLeftButtonUp="MapEdgeTop_Click">
+                                            <TextBlock Text="顶部停靠" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <Border x:Name="MapEdgeBottom" Height="26" Width="134" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,22"
+                                                CornerRadius="8" Background="#994DA3FF" BorderBrush="#FFFFFFFF" BorderThickness="1.2" Cursor="Hand"
+                                                MouseLeftButtonUp="MapEdgeBottom_Click">
+                                            <TextBlock Text="底部停靠" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <Border x:Name="MapEdgeLeft" Width="34" Height="96" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="8,0,0,0"
+                                                CornerRadius="8" Background="#55222630" BorderBrush="#66FFFFFF" BorderThickness="1" Cursor="Hand"
+                                                MouseLeftButtonUp="MapEdgeLeft_Click">
+                                            <TextBlock Text="左&#x0a;侧" FontSize="11" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <Border x:Name="MapEdgeRight" Width="34" Height="96" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"
+                                                CornerRadius="8" Background="#55222630" BorderBrush="#66FFFFFF" BorderThickness="1" Cursor="Hand"
+                                                MouseLeftButtonUp="MapEdgeRight_Click">
+                                            <TextBlock Text="右&#x0a;侧" FontSize="11" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
 
-                                <StackPanel Grid.Column="2">
-                                    <TextBlock Text="默认目标显示器" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,0,0,6"/>
-                                    <ComboBox x:Name="PrimaryMonitorCombo" SelectionChanged="LiveSetting_Changed"/>
-                                </StackPanel>
-                            </Grid>
+                                        <!-- Center Info Badge -->
+                                        <Border HorizontalAlignment="Center" VerticalAlignment="Center" Background="#660E131D" CornerRadius="8" Padding="10,5">
+                                            <TextBlock x:Name="VisualMonitorInfoText" Text="已自动识别任务栏位置" FontSize="10.5" Foreground="#CBD5E8"/>
+                                        </Border>
+                                    </Grid>
+                                </Border>
 
-                            <Separator Background="#2B3447" Margin="0,4,0,12"/>
+                                <Grid Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="目标显示器：" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,0,8,0"/>
+                                    <ComboBox x:Name="PrimaryMonitorCombo" Grid.Column="1" SelectionChanged="LiveSetting_Changed"/>
+                                </Grid>
+                            </StackPanel>
 
-                            <CheckBox x:Name="AdaptiveEdgeCheck"
-                                      Content="开启【出现地区自适应】：鼠标悬停在屏幕任意上/下/左/右边缘时，工具栏自动跟随到光标所在边缘与显示器唤出"
-                                      Margin="0,0,0,8"
-                                      Checked="LiveSetting_Changed"
-                                      Unchecked="LiveSetting_Changed"/>
-                            <CheckBox x:Name="AdaptiveFollowCursorCheck"
-                                      Content="自适应唤出时沿边缘对齐到光标附近位置（取消勾选则始终在边缘居中显示）"
-                                      Margin="24,0,0,4"
-                                      Checked="LiveSetting_Changed"
-                                      Unchecked="LiveSetting_Changed"/>
-                        </StackPanel>
+                            <!-- Right Placement & Behavior Switches -->
+                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                <TextBlock Text="停靠避让、常态显示与自适应唤出" FontWeight="SemiBold" FontSize="14.5" Margin="0,0,0,12"/>
+
+                                <CheckBox x:Name="AvoidTaskbarCheck"
+                                          Style="{StaticResource PillToggleStyle}"
+                                          Content="自动避开 Windows 原生任务栏（兼容任务栏位于上下左右及副屏）"
+                                          Margin="0,0,0,10"
+                                          Checked="LiveSetting_Changed"
+                                          Unchecked="LiveSetting_Changed"/>
+
+                                <Grid Margin="50,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="140"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="52"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="与任务栏额外间距" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                    <Slider x:Name="TaskbarGapSlider" Grid.Column="1" Minimum="0" Maximum="32" Value="8" VerticalAlignment="Center" ValueChanged="LiveSlider_ValueChanged"/>
+                                    <TextBlock x:Name="TaskbarGapVal" Grid.Column="2" Text="8 px" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12"/>
+                                </Grid>
+
+                                <CheckBox x:Name="AlwaysShowDockCheck"
+                                          Style="{StaticResource PillToggleStyle}"
+                                          Content="常态显示工具栏（工作模式下持续保持显示，不自动隐藏；游戏模式仍强制隐藏）"
+                                          Margin="0,0,0,10"
+                                          Checked="AlwaysShowDockCheck_Changed"
+                                          Unchecked="AlwaysShowDockCheck_Changed"/>
+
+                                <CheckBox x:Name="AdaptiveEdgeCheck"
+                                          Style="{StaticResource PillToggleStyle}"
+                                          Content="开启出现地区自适应（鼠标滑到任意上/下/左/右边缘或副屏即自动唤出）"
+                                          Margin="0,0,0,8"
+                                          Checked="LiveSetting_Changed"
+                                          Unchecked="LiveSetting_Changed"/>
+
+                                <CheckBox x:Name="AdaptiveFollowCursorCheck"
+                                          Margin="50,0,0,0"
+                                          Content="自适应唤出时沿边缘贴近鼠标光标位置停靠"
+                                          Checked="LiveSetting_Changed"
+                                          Unchecked="LiveSetting_Changed"/>
+                            </StackPanel>
+                        </Grid>
                     </Border>
 
-                    <!-- Glass Style, Size & Opacity Card -->
+                    <!-- Live Visual Dock Preview + Standardized Theme Gallery & Studio -->
                     <Border Style="{StaticResource SettingsCardStyle}">
                         <StackPanel>
-                            <TextBlock Text="macOS 透明扁平风格、大小与透明度" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,12"/>
-
-                            <Grid Margin="0,0,0,12">
+                            <Grid Margin="0,0,0,10">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="180"/>
                                     <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="玻璃视觉主题" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
-                                <ComboBox x:Name="ThemeCombo" Grid.Column="1" Width="260" HorizontalAlignment="Left" SelectionChanged="LiveSetting_Changed">
-                                    <ComboBoxItem Content="深色透明玻璃 (Dark Glass)" Tag="DarkGlass"/>
-                                    <ComboBoxItem Content="浅色磨砂玻璃 (Light Glass)" Tag="LightGlass"/>
-                                    <ComboBoxItem Content="午夜蓝扁平玻璃 (Midnight Frost)" Tag="MidnightFrost"/>
-                                </ComboBox>
+                                <StackPanel>
+                                    <TextBlock Text="工具栏美术风格与标准化主题工坊 (.gtheme.json)" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock Text="内置 5 套标准化主题，支持实时可视化调色、保存自定义主题及导入/导出规范 JSON 主题文件。"
+                                               Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="📥 导入主题" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,0" Click="ImportTheme_Click"/>
+                                    <Button Content="📤 导出主题" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,0" Click="ExportTheme_Click"/>
+                                    <Button Content="💾 存为自定义主题" Style="{StaticResource AccentButtonStyle}" Click="SaveCustomTheme_Click"/>
+                                </StackPanel>
                             </Grid>
 
-                            <!-- Sliders Grid -->
+                            <!-- Live Mini Dock Preview Stage -->
+                            <Border Height="116" CornerRadius="12" Margin="0,0,0,14" BorderBrush="#2E374B" BorderThickness="1">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                        <GradientStop Color="#2C4875" Offset="0"/>
+                                        <GradientStop Color="#4C2F66" Offset="0.5"/>
+                                        <GradientStop Color="#1F3E5A" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                                <Grid>
+                                    <TextBlock Text="实时美术风格预览" FontSize="10.5" Foreground="#99FFFFFF" Margin="12,8" VerticalAlignment="Top" HorizontalAlignment="Left"/>
+                                    <Border x:Name="PreviewGlassCapsule"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            CornerRadius="18"
+                                            BorderThickness="1"
+                                            Padding="12,8">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Border x:Name="PreviewTile1" Width="36" Height="36" CornerRadius="10" Margin="3" Background="#25FFFFFF">
+                                                <TextBlock Text="📁" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <Border x:Name="PreviewTile2" Width="36" Height="36" CornerRadius="10" Margin="3" Background="#14FFFFFF">
+                                                <TextBlock Text="📝" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <Border x:Name="PreviewTile3" Width="36" Height="36" CornerRadius="10" Margin="3" Background="#14FFFFFF">
+                                                <TextBlock Text="💻" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <Border x:Name="PreviewDivider" Width="1" Height="24" Margin="8,0" Background="#55FFFFFF"/>
+                                            <Border x:Name="PreviewProfilePill" CornerRadius="9" Padding="10,5" Margin="2" Background="#354DA3FF" BorderBrush="#884DA3FF" BorderThickness="1">
+                                                <TextBlock x:Name="PreviewProfileText" Text="● 办公方案" FontSize="11.5" FontWeight="SemiBold"/>
+                                            </Border>
+                                            <TextBlock x:Name="PreviewUtilityIcons" Text="  📌  🎮  ⚙" FontSize="14" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                            </Border>
+
+                            <!-- Visual Theme Preset Cards Gallery -->
+                            <TextBlock Text="快速选择美术预设（点击立即应用）" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,0,0,8"/>
+                            <WrapPanel x:Name="ThemePresetsGallery" Margin="0,0,0,14"/>
+
+                            <!-- Standardized Visual Theme Parameters & Custom Color Editor -->
                             <Grid>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="180"/>
                                     <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="70"/>
+                                    <ColumnDefinition Width="18"/>
+                                    <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="34"/>
-                                    <RowDefinition Height="34"/>
-                                    <RowDefinition Height="34"/>
-                                    <RowDefinition Height="34"/>
-                                    <RowDefinition Height="34"/>
-                                    <RowDefinition Height="34"/>
-                                    <RowDefinition Height="34"/>
-                                </Grid.RowDefinitions>
 
-                                <TextBlock Grid.Row="0" Grid.Column="0" Text="图标尺寸 (px)" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
-                                <Slider x:Name="IconSizeSlider" Grid.Row="0" Grid.Column="1" Minimum="28" Maximum="80" Value="44" VerticalAlignment="Center" ValueChanged="LiveSlider_ValueChanged"/>
-                                <TextBlock x:Name="IconSizeVal" Grid.Row="0" Grid.Column="2" Text="44 px" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                <!-- Left Column: Size & Opacity Sliders -->
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="尺寸、透明与圆角参数" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,8"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="125"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="56"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="30"/>
+                                            <RowDefinition Height="30"/>
+                                            <RowDefinition Height="30"/>
+                                            <RowDefinition Height="30"/>
+                                            <RowDefinition Height="30"/>
+                                            <RowDefinition Height="30"/>
+                                            <RowDefinition Height="30"/>
+                                            <RowDefinition Height="30"/>
+                                        </Grid.RowDefinitions>
 
-                                <TextBlock Grid.Row="1" Grid.Column="0" Text="工具栏整体缩放" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
-                                <Slider x:Name="DockScaleSlider" Grid.Row="1" Grid.Column="1" Minimum="0.7" Maximum="1.5" Value="1.0" TickFrequency="0.05" VerticalAlignment="Center" ValueChanged="LiveSlider_ValueChanged"/>
-                                <TextBlock x:Name="DockScaleVal" Grid.Row="1" Grid.Column="2" Text="100%" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                        <TextBlock Grid.Row="0" Text="图标尺寸" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
+                                        <Slider x:Name="IconSizeSlider" Grid.Row="0" Grid.Column="1" Minimum="28" Maximum="80" Value="44" VerticalAlignment="Center" ValueChanged="LiveSlider_ValueChanged"/>
+                                        <TextBlock x:Name="IconSizeVal" Grid.Row="0" Grid.Column="2" Text="44 px" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="12"/>
 
-                                <TextBlock Grid.Row="2" Grid.Column="0" Text="整体透明度" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
-                                <Slider x:Name="OpacitySlider" Grid.Row="2" Grid.Column="1" Minimum="0.25" Maximum="1.0" Value="0.88" VerticalAlignment="Center" ValueChanged="LiveSlider_ValueChanged"/>
-                                <TextBlock x:Name="OpacityVal" Grid.Row="2" Grid.Column="2" Text="88%" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                        <TextBlock Grid.Row="1" Text="工具栏缩放" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
+                                        <Slider x:Name="DockScaleSlider" Grid.Row="1" Grid.Column="1" Minimum="0.7" Maximum="1.5" Value="1.0" VerticalAlignment="Center" ValueChanged="LiveSlider_ValueChanged"/>
+                                        <TextBlock x:Name="DockScaleVal" Grid.Row="1" Grid.Column="2" Text="100%" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="12"/>
 
-                                <TextBlock Grid.Row="3" Grid.Column="0" Text="背景玻璃不透明度" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
-                                <Slider x:Name="GlassFillSlider" Grid.Row="3" Grid.Column="1" Minimum="0.15" Maximum="0.95" Value="0.62" VerticalAlignment="Center" ValueChanged="LiveSlider_ValueChanged"/>
-                                <TextBlock x:Name="GlassFillVal" Grid.Row="3" Grid.Column="2" Text="62%" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                        <TextBlock Grid.Row="2" Text="整体透明度" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
+                                        <Slider x:Name="OpacitySlider" Grid.Row="2" Grid.Column="1" Minimum="0.25" Maximum="1.0" Value="0.88" VerticalAlignment="Center" ValueChanged="LiveSlider_ValueChanged"/>
+                                        <TextBlock x:Name="OpacityVal" Grid.Row="2" Grid.Column="2" Text="88%" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="12"/>
 
-                                <TextBlock Grid.Row="4" Grid.Column="0" Text="扁平边框亮度" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
-                                <Slider x:Name="BorderOpacitySlider" Grid.Row="4" Grid.Column="1" Minimum="0.05" Maximum="0.85" Value="0.34" VerticalAlignment="Center" ValueChanged="LiveSlider_ValueChanged"/>
-                                <TextBlock x:Name="BorderOpacityVal" Grid.Row="4" Grid.Column="2" Text="34%" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                        <TextBlock Grid.Row="3" Text="玻璃底色透明度" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
+                                        <Slider x:Name="GlassFillSlider" Grid.Row="3" Grid.Column="1" Minimum="0.08" Maximum="0.96" Value="0.62" VerticalAlignment="Center" ValueChanged="ThemeParam_Changed"/>
+                                        <TextBlock x:Name="GlassFillVal" Grid.Row="3" Grid.Column="2" Text="62%" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="12"/>
 
-                                <TextBlock Grid.Row="5" Grid.Column="0" Text="圆角弧度 (px)" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
-                                <Slider x:Name="CornerRadiusSlider" Grid.Row="5" Grid.Column="1" Minimum="4" Maximum="30" Value="18" VerticalAlignment="Center" ValueChanged="LiveSlider_ValueChanged"/>
-                                <TextBlock x:Name="CornerRadiusVal" Grid.Row="5" Grid.Column="2" Text="18 px" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                        <TextBlock Grid.Row="4" Text="扁平边框透明度" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
+                                        <Slider x:Name="BorderOpacitySlider" Grid.Row="4" Grid.Column="1" Minimum="0.0" Maximum="1.0" Value="0.34" VerticalAlignment="Center" ValueChanged="ThemeParam_Changed"/>
+                                        <TextBlock x:Name="BorderOpacityVal" Grid.Row="4" Grid.Column="2" Text="34%" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="12"/>
 
-                                <TextBlock Grid.Row="6" Grid.Column="0" Text="距离屏幕边缘间距" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
-                                <Slider x:Name="EdgeOffsetSlider" Grid.Row="6" Grid.Column="1" Minimum="0" Maximum="40" Value="10" VerticalAlignment="Center" ValueChanged="LiveSlider_ValueChanged"/>
-                                <TextBlock x:Name="EdgeOffsetVal" Grid.Row="6" Grid.Column="2" Text="10 px" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                        <TextBlock Grid.Row="5" Text="边框线宽 (px)" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
+                                        <Slider x:Name="BorderThicknessSlider" Grid.Row="5" Grid.Column="1" Minimum="0.0" Maximum="3.5" Value="1.0" VerticalAlignment="Center" ValueChanged="ThemeParam_Changed"/>
+                                        <TextBlock x:Name="BorderThicknessVal" Grid.Row="5" Grid.Column="2" Text="1.0 px" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="12"/>
+
+                                        <TextBlock Grid.Row="6" Text="圆角弧度 (px)" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
+                                        <Slider x:Name="CornerRadiusSlider" Grid.Row="6" Grid.Column="1" Minimum="0" Maximum="36" Value="18" VerticalAlignment="Center" ValueChanged="ThemeParam_Changed"/>
+                                        <TextBlock x:Name="CornerRadiusVal" Grid.Row="6" Grid.Column="2" Text="18 px" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="12"/>
+
+                                        <TextBlock Grid.Row="7" Text="边缘浮动间距" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
+                                        <Slider x:Name="EdgeOffsetSlider" Grid.Row="7" Grid.Column="1" Minimum="0" Maximum="40" Value="10" VerticalAlignment="Center" ValueChanged="LiveSlider_ValueChanged"/>
+                                        <TextBlock x:Name="EdgeOffsetVal" Grid.Row="7" Grid.Column="2" Text="10 px" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="12"/>
+                                    </Grid>
+                                </StackPanel>
+
+                                <!-- Right Column: Standardized Theme Colors & Effects -->
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="自定义主题配色与光影（符合规范格式）" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,8"/>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="10"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="主题名称" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" Margin="0,0,0,3"/>
+                                            <TextBox x:Name="ThemeNameBox" TextChanged="ThemeMetaText_Changed"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="渐变角度 (0~360°)" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" Margin="0,0,0,3"/>
+                                            <Slider x:Name="ThemeAngleSlider" Minimum="0" Maximum="360" Value="90" VerticalAlignment="Center" Margin="0,6,0,0" ValueChanged="ThemeParam_Changed"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="10"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="玻璃渐变起始色" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" Margin="0,0,0,3"/>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="26"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Border x:Name="BgStartSwatch" Width="22" Height="22" CornerRadius="5" BorderBrush="#66FFFFFF" BorderThickness="1" Cursor="Hand" MouseLeftButtonUp="PickBgStartColor_Click"/>
+                                                <TextBox x:Name="BgStartHexBox" Grid.Column="1" Text="#222630" LostFocus="ThemeColorHex_LostFocus"/>
+                                            </Grid>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="玻璃渐变终止色" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" Margin="0,0,0,3"/>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="26"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Border x:Name="BgEndSwatch" Width="22" Height="22" CornerRadius="5" BorderBrush="#66FFFFFF" BorderThickness="1" Cursor="Hand" MouseLeftButtonUp="PickBgEndColor_Click"/>
+                                                <TextBox x:Name="BgEndHexBox" Grid.Column="1" Text="#161921" LostFocus="ThemeColorHex_LostFocus"/>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="10"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="扁平边框颜色" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" Margin="0,0,0,3"/>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="26"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Border x:Name="BorderColorSwatch" Width="22" Height="22" CornerRadius="5" BorderBrush="#66FFFFFF" BorderThickness="1" Cursor="Hand" MouseLeftButtonUp="PickBorderColor_Click"/>
+                                                <TextBox x:Name="BorderColorHexBox" Grid.Column="1" Text="#FFFFFF" LostFocus="ThemeColorHex_LostFocus"/>
+                                            </Grid>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="文字与控制图标颜色" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" Margin="0,0,0,3"/>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="26"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Border x:Name="TextColorSwatch" Width="22" Height="22" CornerRadius="5" BorderBrush="#66FFFFFF" BorderThickness="1" Cursor="Hand" MouseLeftButtonUp="PickTextColor_Click"/>
+                                                <TextBox x:Name="TextColorHexBox" Grid.Column="1" Text="#F0F4FC" LostFocus="ThemeColorHex_LostFocus"/>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <CheckBox x:Name="ThemeShadowEnabledCheck" Content="启用悬浮外阴影效果" Margin="0,4,0,6" Checked="ThemeParam_Changed" Unchecked="ThemeParam_Changed"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                        <CheckBox x:Name="ShowLabelsCheck" Content="图标下方显示名称" Margin="0,0,18,0" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
+                                        <CheckBox x:Name="HoverZoomCheck" Content="悬停放大动效" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
+                                    </StackPanel>
+                                </StackPanel>
                             </Grid>
-
-                            <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                                <CheckBox x:Name="ShowLabelsCheck" Content="在图标下方显示名称标签" Margin="0,0,24,0" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
-                                <CheckBox x:Name="HoverZoomCheck" Content="开启 macOS 风格悬停放大动效" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
-                            </StackPanel>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -207,6 +432,7 @@
 
                 <Border Grid.Row="1" Style="{StaticResource SettingsCardStyle}" Padding="14,12">
                     <CheckBox x:Name="EnableMultiDockCheck"
+                              Style="{StaticResource PillToggleStyle}"
                               Content="启用多工具栏模式（启用后将按下方列表中已勾选启用的多个工具栏独立运行）"
                               FontWeight="SemiBold"
                               Checked="EnableMultiDockCheck_Changed"
@@ -264,7 +490,7 @@
                                         <TextBlock Text="工具栏名称" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,0,0,4"/>
                                         <TextBox x:Name="DockNameBox" TextChanged="DockInstanceField_Changed"/>
                                     </StackPanel>
-                                    <CheckBox x:Name="DockEnabledCheck" Grid.Column="2" Content="启用此工具栏" VerticalAlignment="Bottom" Margin="0,0,0,6"
+                                    <CheckBox x:Name="DockEnabledCheck" Grid.Column="2" Style="{StaticResource PillToggleStyle}" Content="启用此工具栏" VerticalAlignment="Bottom" Margin="0,0,0,4"
                                               Checked="DockInstanceField_Changed" Unchecked="DockInstanceField_Changed"/>
                                 </Grid>
 
@@ -319,7 +545,6 @@
                                              Margin="0,0,0,10"
                                              Checked="DockContentMode_Changed"/>
 
-                                <!-- Custom Items Editor (visible only when Custom is selected) -->
                                 <StackPanel x:Name="CustomDockItemsPanel" Visibility="Collapsed">
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                                         <Button Content="+ 添加项目" Style="{StaticResource AccentButtonStyle}" Margin="0,0,6,0" Click="CustomDockAddItem_Click"/>
@@ -344,14 +569,14 @@
                 </Grid>
             </Grid>
 
-            <!-- ==================== PAGE 3: WORK / GAME MODE & TRIGGERS ==================== -->
+            <!-- ==================== PAGE 3: WORK / GAME MODE, TRIGGERS & AUTO-START ==================== -->
             <ScrollViewer x:Name="PageModes" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                 <StackPanel>
-                    <TextBlock Text="工作模式、游戏模式与唤出触发" FontSize="21" FontWeight="Bold" Margin="0,0,0,4"/>
-                    <TextBlock Text="配置工作模式下的悬浮层级和唤出方式，或在游戏模式下彻底静默隐藏至系统托盘。"
+                    <TextBlock Text="工作模式、游戏模式、唤出触发与开机自启" FontSize="21" FontWeight="Bold" Margin="0,0,0,4"/>
+                    <TextBlock Text="自由切换工作/游戏模式、配置唤出触发器，并管理 GlassDock 开机自启动及开机自动运行的工作方案。"
                                Foreground="{StaticResource TextSecondaryBrush}" FontSize="12.5" Margin="0,0,0,16"/>
 
-                    <!-- Mode Cards -->
+                    <!-- Visual Mode Cards -->
                     <Grid Margin="0,0,0,12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -361,15 +586,15 @@
 
                         <Border x:Name="WorkModeCard" Grid.Column="0" Style="{StaticResource SettingsCardStyle}" Margin="0" Cursor="Hand" MouseLeftButtonUp="SelectWorkMode_Click">
                             <StackPanel>
-                                <RadioButton x:Name="WorkModeRadio" GroupName="AppModeGroup" Content="工作模式 (Work Mode)" FontSize="15" FontWeight="Bold" Checked="ModeRadio_Changed"/>
-                                <TextBlock Text="支持悬浮显示、边缘悬停自动唤出、快捷键/鼠标主动唤出以及自适应定位。"
+                                <RadioButton x:Name="WorkModeRadio" GroupName="AppModeGroup" Content="💼  工作模式 (Work Mode)" FontSize="15" FontWeight="Bold" Checked="ModeRadio_Changed"/>
+                                <TextBlock Text="支持常态显示或边缘/热键唤出、悬浮于非全屏与无边框全屏应用上方、自动避开原生任务栏。"
                                            Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" TextWrapping="Wrap" Margin="22,6,0,0"/>
                             </StackPanel>
                         </Border>
 
                         <Border x:Name="GameModeCard" Grid.Column="2" Style="{StaticResource SettingsCardStyle}" Margin="0" Cursor="Hand" MouseLeftButtonUp="SelectGameMode_Click">
                             <StackPanel>
-                                <RadioButton x:Name="GameModeRadio" GroupName="AppModeGroup" Content="游戏模式 (Game Mode)" FontSize="15" FontWeight="Bold" Checked="ModeRadio_Changed"/>
+                                <RadioButton x:Name="GameModeRadio" GroupName="AppModeGroup" Content="🎮  游戏模式 (Game Mode)" FontSize="15" FontWeight="Bold" Checked="ModeRadio_Changed"/>
                                 <TextBlock Text="彻底卸载键盘/鼠标监听与边缘悬停检测，无论如何绝不会自由唤出，仅静默最小化在系统托盘。"
                                            Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" TextWrapping="Wrap" Margin="22,6,0,0"/>
                             </StackPanel>
@@ -379,17 +604,23 @@
                     <!-- Work Mode Floating Policy -->
                     <Border Style="{StaticResource SettingsCardStyle}">
                         <StackPanel>
-                            <TextBlock Text="工作模式 · 悬浮层级策略" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                            <TextBlock Text="工作模式 · 悬浮层级与常态显示" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
                             <CheckBox x:Name="AllowFloatNonFsCheck"
-                                      Content="允许悬浮显示在非全屏应用上方（取消勾选则不覆盖在常规活动窗口上）"
+                                      Style="{StaticResource PillToggleStyle}"
+                                      Content="允许悬浮显示在非全屏应用上方（取消勾选则不覆盖常规活动窗口）"
                                       Margin="0,0,0,8"
                                       Checked="LiveSetting_Changed"
                                       Unchecked="LiveSetting_Changed"/>
                             <CheckBox x:Name="AllowFloatBorderlessCheck"
+                                      Margin="50,0,0,10"
                                       Content="允许悬浮显示在【无边框全屏】应用上方（真正独占 Direct3D 全屏时自动避让）"
-                                      Margin="24,0,0,0"
                                       Checked="LiveSetting_Changed"
                                       Unchecked="LiveSetting_Changed"/>
+                            <CheckBox x:Name="AlwaysShowDockCheckMirror"
+                                      Style="{StaticResource PillToggleStyle}"
+                                      Content="常态显示工具栏（工作模式下固定显示在桌面上，不自动隐藏）"
+                                      Checked="AlwaysShowDockMirror_Changed"
+                                      Unchecked="AlwaysShowDockMirror_Changed"/>
                         </StackPanel>
                     </Border>
 
@@ -402,7 +633,7 @@
                                 <RadioButton x:Name="SummonEdgeRadio" GroupName="SummonModeGroup" Content="鼠标光标移至屏幕边缘自动唤出" Margin="0,0,0,6" Checked="LiveSetting_Changed"/>
                                 <RadioButton x:Name="SummonActiveRadio" GroupName="SummonModeGroup" Content="仅主动唤出（按键 / 组合键 / 双击 / 鼠标连点）" Margin="0,0,0,6" Checked="LiveSetting_Changed"/>
                                 <RadioButton x:Name="SummonBothRadio" GroupName="SummonModeGroup" Content="边缘悬停 + 主动唤出同时启用（推荐）" Checked="LiveSetting_Changed"/>
-                                <RadioButton x:Name="SummonAlwaysRadio" GroupName="SummonModeGroup" Content="常驻显示（不自动隐藏）" Checked="LiveSetting_Changed"/>
+                                <RadioButton x:Name="SummonAlwaysRadio" GroupName="SummonModeGroup" Content="常态显示（不自动隐藏）" Checked="LiveSetting_Changed"/>
                             </UniformGrid>
 
                             <Separator Background="#2B3447" Margin="0,4,0,12"/>
@@ -430,7 +661,6 @@
                                 <Button x:Name="CaptureHotkeyButton" Grid.Column="3" Content="录制按键..." Style="{StaticResource AccentButtonStyle}" Margin="8,0,0,0" Click="CaptureHotkey_Click"/>
                             </Grid>
 
-                            <!-- Double-tap interval panel -->
                             <Grid x:Name="DoubleTapOptionsPanel" Margin="0,4,0,8">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="180"/>
@@ -442,7 +672,6 @@
                                 <TextBlock x:Name="DoubleTapMsVal" Grid.Column="2" Text="380 ms" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                             </Grid>
 
-                            <!-- Mouse multi-click panel -->
                             <Grid x:Name="MouseTriggerOptionsPanel" Margin="0,4,0,8" Visibility="Collapsed">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -478,7 +707,6 @@
 
                             <Separator Background="#2B3447" Margin="0,8,0,12"/>
 
-                            <!-- Edge hover & auto-hide timing -->
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="180"/>
@@ -506,12 +734,34 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Startup integration -->
+                    <!-- Custom Startup & Auto-Launch Work Profiles Card -->
                     <Border Style="{StaticResource SettingsCardStyle}">
                         <StackPanel>
-                            <TextBlock Text="Windows 系统集成" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
-                            <CheckBox x:Name="AutoStartCheck" Content="随 Windows 开机自启动 GlassDock" Margin="0,0,0,8" Checked="AutoStartCheck_Changed" Unchecked="AutoStartCheck_Changed"/>
-                            <CheckBox x:Name="StartMinimizedCheck" Content="启动时默认静默隐藏在托盘（等待唤出）" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
+                            <TextBlock Text="自定义开机自启动 &amp; 自动运行工作方案" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                            <TextBlock Text="可随时修改是否允许 GlassDock 开机自启动，并勾选开机后自动按序启动的工作方案。"
+                                       Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,0,0,12"/>
+
+                            <CheckBox x:Name="AutoStartCheck"
+                                      Style="{StaticResource PillToggleStyle}"
+                                      Content="允许 GlassDock 随 Windows 开机自动启动"
+                                      Margin="0,0,0,10"
+                                      Checked="AutoStartCheck_Changed"
+                                      Unchecked="AutoStartCheck_Changed"/>
+                            <CheckBox x:Name="StartMinimizedCheck"
+                                      Style="{StaticResource PillToggleStyle}"
+                                      Content="启动时默认静默隐藏在托盘（等待唤出）"
+                                      Margin="0,0,0,10"
+                                      Checked="LiveSetting_Changed"
+                                      Unchecked="LiveSetting_Changed"/>
+                            <CheckBox x:Name="RunStartupProfilesOnNormalCheck"
+                                      Style="{StaticResource PillToggleStyle}"
+                                      Content="每次手动启动 GlassDock 时也自动执行下方勾选的自启方案（取消勾选则仅开机自启时运行）"
+                                      Margin="0,0,0,12"
+                                      Checked="LiveSetting_Changed"
+                                      Unchecked="LiveSetting_Changed"/>
+
+                            <TextBlock Text="勾选要随开机自动启动的工作方案：" FontWeight="SemiBold" FontSize="13" Margin="0,4,0,6"/>
+                            <StackPanel x:Name="StartupProfilesChecklistPanel"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -569,6 +819,7 @@
                 <Border Grid.Row="1" Style="{StaticResource SettingsCardStyle}">
                     <StackPanel>
                         <CheckBox x:Name="EnableFrequentCheck"
+                                  Style="{StaticResource PillToggleStyle}"
                                   Content="开启自动读取常用文件夹 / 工具 / 应用 / 文件并显示在工具栏"
                                   FontWeight="SemiBold"
                                   Margin="0,0,0,10"
@@ -622,13 +873,13 @@
 
                 <StackPanel Grid.Row="0" Margin="0,0,0,12">
                     <TextBlock Text="自定义多方案有序启动 &amp; 悬浮优先级控制" FontSize="21" FontWeight="Bold" Margin="0,0,0,4"/>
-                    <TextBlock Text="保存多个工作/创作方案：点击后按【启动顺序】依次打开一系列文件夹/工具/应用/文件，并按【悬浮优先级】(1=最顶层) 排列窗口层级。"
+                    <TextBlock Text="保存多个工作/创作方案：点击后按【启动顺序】依次打开一系列文件夹/工具/应用/文件，并按【悬浮优先级】(1=最顶层) 排列窗口层级；可设为开机自动运行。"
                                Foreground="{StaticResource TextSecondaryBrush}" FontSize="12.5"/>
                 </StackPanel>
 
                 <Grid Grid.Row="1">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="230"/>
+                        <ColumnDefinition Width="240"/>
                         <ColumnDefinition Width="14"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
@@ -647,9 +898,10 @@
                             <ListBox x:Name="ProfilesList" Style="{StaticResource DarkListBoxStyle}" SelectionChanged="ProfilesList_SelectionChanged">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
-                                        <StackPanel Margin="4,3">
+                                        <StackPanel Margin="4,4">
                                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13"/>
-                                            <TextBlock Text="{Binding Description}" Foreground="#9BA6BE" FontSize="11" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding StartupBadge}" Foreground="#4DA3FF" FontSize="11"/>
+                                            <TextBlock Text="{Binding Description}" Foreground="#9BA6BE" FontSize="10.5" TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
@@ -691,7 +943,7 @@
                                             Click="RunSelectedProfile_Click"/>
                                 </Grid>
 
-                                <Grid Margin="0,0,0,10">
+                                <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="12"/>
@@ -701,7 +953,27 @@
                                     <CheckBox x:Name="ProfileShowOnDockCheck" Grid.Column="2" Content="在工具栏快捷显示" VerticalAlignment="Center" Checked="ProfileMeta_Changed" Unchecked="ProfileMeta_Changed"/>
                                 </Grid>
 
-                                <StackPanel Orientation="Horizontal" Margin="0,4,0,8">
+                                <!-- Profile Auto-Launch at Startup Row -->
+                                <Border Background="#151C28" BorderBrush="#2C3850" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,0,10">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="64"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <CheckBox x:Name="ProfileAutoLaunchCheck"
+                                                  Style="{StaticResource PillToggleStyle}"
+                                                  Content="⚡ 开机后自动运行此工作方案"
+                                                  Checked="ProfileMeta_Changed"
+                                                  Unchecked="ProfileMeta_Changed"/>
+                                        <TextBlock Grid.Column="1" Text="启动延迟:" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="10,0,6,0" FontSize="12"/>
+                                        <TextBox x:Name="ProfileStartupDelayBox" Grid.Column="2" Text="3" TextChanged="ProfileMeta_Changed"/>
+                                        <TextBlock Grid.Column="3" Text="秒" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="4,0,0,0" FontSize="12"/>
+                                    </Grid>
+                                </Border>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                                     <Button Content="+ 添加启动项" Style="{StaticResource AccentButtonStyle}" Margin="0,0,6,0" Click="ProfileItemAdd_Click"/>
                                     <Button Content="编辑" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,0" Click="ProfileItemEdit_Click"/>
                                     <Button Content="启动顺位 ↑" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,0" Click="ProfileOrderUp_Click"/>

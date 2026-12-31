@@ -18,6 +18,7 @@ public sealed class TrayIconService : IDisposable
 
     public event Action? OpenSettingsRequested;
     public event Action? ToggleDockVisibilityRequested;
+    public event Action<bool>? ToggleAlwaysShowRequested;
     public event Action<AppMode>? SwitchModeRequested;
     public event Action<string>? RunProfileRequested;
     public event Action? ExitRequested;
@@ -70,6 +71,14 @@ public sealed class TrayIconService : IDisposable
             var showItem = new ToolStripMenuItem("显示 / 隐藏工具栏");
             showItem.Click += (_, _) => ToggleDockVisibilityRequested?.Invoke();
             menu.Items.Add(showItem);
+
+            bool isAlways = settings.AlwaysShowDock || settings.SummonMode == SummonMode.AlwaysVisible;
+            var alwaysItem = new ToolStripMenuItem("常态显示工具栏 (不自动隐藏)")
+            {
+                Checked = isAlways
+            };
+            alwaysItem.Click += (_, _) => ToggleAlwaysShowRequested?.Invoke(!isAlways);
+            menu.Items.Add(alwaysItem);
         }
 
         var workModeItem = new ToolStripMenuItem("切换到 工作模式")
