@@ -31,6 +31,10 @@ public sealed class IconService
         if (icon.CanFreeze && !icon.IsFrozen)
             icon.Freeze();
 
+        if (_cache.Count > 512)
+        {
+            _cache.Clear();
+        }
         _cache.TryAdd(cacheKey, icon);
         return icon;
     }

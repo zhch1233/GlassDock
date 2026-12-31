@@ -61,7 +61,11 @@ public sealed class ProfileLauncherService
             launchedCount++;
 
             // Wait briefly for the launched window to appear so we can track its HWND accurately
-            var handles = await WaitForNewWindowsAsync(item, proc, beforeSnapshot, timeoutMs: 2600, ct);
+            List<IntPtr> handles;
+            using (proc)
+            {
+                handles = await WaitForNewWindowsAsync(item, proc, beforeSnapshot, timeoutMs: 2600, ct);
+            }
             if (handles.Count > 0)
             {
                 capturedWindows[item.Id] = handles;

@@ -1288,8 +1288,9 @@ public partial class SettingsWindow : Window
     private void GlobalItemLaunch_Click(object sender, RoutedEventArgs e)
     {
         if (GlobalItemsGrid.SelectedItem is not DockItem selected) return;
-        var (ok, _, err) = _controller.LauncherService.Launch(
+        var (ok, proc, err) = _controller.LauncherService.Launch(
             selected.Name, selected.TargetPath, selected.Arguments, selected.WorkingDirectory, selected.Kind);
+        proc?.Dispose();
         if (!ok)
             MessageBox.Show(this, $"打开失败：{err}", "错误", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
@@ -1358,7 +1359,8 @@ public partial class SettingsWindow : Window
     private void OpenFrequentItem_Click(object sender, RoutedEventArgs e)
     {
         if (FrequentGrid.SelectedItem is not FrequentItem item) return;
-        _controller.LauncherService.Launch(item.Name, item.TargetPath, kind: item.Kind);
+        var (_, proc, _) = _controller.LauncherService.Launch(item.Name, item.TargetPath, kind: item.Kind);
+        proc?.Dispose();
     }
 
     private void OpenFrequentFolder_Click(object sender, RoutedEventArgs e)
@@ -1718,7 +1720,8 @@ public partial class SettingsWindow : Window
     {
         if (StartupGrid.SelectedItem is not StartupAppInfo app) return;
         string target = string.IsNullOrWhiteSpace(app.ExecutablePath) ? app.Command : app.ExecutablePath;
-        var (ok, _, err) = _controller.LauncherService.Launch(app.Name, target, kind: DockItemKind.Application);
+        var (ok, proc, err) = _controller.LauncherService.Launch(app.Name, target, kind: DockItemKind.Application);
+        proc?.Dispose();
         if (!ok)
             MessageBox.Show(this, $"启动失败：{err}", "错误", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
@@ -1878,6 +1881,9 @@ public partial class SettingsWindow : Window
 
     private static void OpenUrl(string url)
     {
+        if (!UpdateService.IsTrustedGitHubUrl(url))
+            return;
+
         try
         {
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
@@ -1922,6 +1928,9 @@ public partial class SettingsWindow : Window
 
     private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
     {
-        ApplyDraftLive(persist: true);
+        if (!_controller.IsDisposed)
+        {
+            ApplyDraftLive(persist: true);
+        }
     }
 }

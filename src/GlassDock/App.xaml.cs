@@ -8,6 +8,7 @@ public partial class App : Application
 {
     private const string SingleInstanceMutexName = "Global\\GlassDock_SingleInstance_Mutex_v1";
     private Mutex? _instanceMutex;
+    private bool _ownsMutex;
     private DockController? _controller;
 
     protected override async void OnStartup(StartupEventArgs e)
@@ -27,6 +28,7 @@ public partial class App : Application
         };
 
         _instanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool createdNew);
+        _ownsMutex = createdNew;
         if (!createdNew)
         {
             MessageBox.Show(
@@ -55,6 +57,10 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _controller?.Dispose();
+        if (_ownsMutex)
+        {
+            try { _instanceMutex?.ReleaseMutex(); } catch { }
+        }
         _instanceMutex?.Dispose();
         base.OnExit(e);
     }

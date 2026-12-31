@@ -4,6 +4,7 @@ using System.Windows.Threading;
 using GlassDock.Models;
 using GlassDock.Native;
 using GlassDock.UI;
+using Microsoft.Win32;
 
 namespace GlassDock.Services;
 
@@ -30,6 +31,7 @@ public sealed class DockController : IDisposable
     private bool _disposed;
 
     public AppSettings CurrentSettings { get; private set; }
+    public bool IsDisposed => _disposed;
     public ThemeService ThemeService { get; }
     public UpdateService UpdateService { get; }
     public GlobalTriggerService TriggerService { get; }
@@ -75,7 +77,21 @@ public sealed class DockController : IDisposable
         };
         _frequentRefreshTimer.Tick += async (_, _) => await RefreshFrequentItemsAsync();
 
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         WireEvents();
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        if (_disposed) return;
+        Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            if (_disposed) return;
+            foreach (var win in _dockWindows.Values)
+            {
+                win.RepositionToActiveEdge();
+            }
+        });
     }
 
     private void WireEvents()
@@ -187,9 +203,13 @@ public sealed class DockController : IDisposable
             var res = await UpdateService.CheckForUpdatesAsync();
             if (!_disposed && res.Success && res.HasUpdate)
             {
-                _trayService.ShowBalloon(
-                    $"GlassDock 发现新版本 {res.LatestVersion}",
-                    $"当前版本 {res.CurrentVersion}，请打开【设置 → 检查更新】查看更新说明并决定是否更新。");
+                Application.Current?.Dispatcher.BeginInvoke(() =>
+                {
+                    if (_disposed) return;
+                    _trayService.ShowBalloon(
+                        $"GlassDock 发现新版本 {res.LatestVersion}",
+                        $"当前版本 {res.CurrentVersion}，请打开【设置 → 检查更新】查看更新说明并决定是否更新。");
+                });
             }
         }
         catch { }
@@ -245,6 +265,7 @@ public sealed class DockController : IDisposable
 
     public void SetAlwaysShowDock(bool alwaysShow)
     {
+        if (_disposed) return;
         _activeSummonPersisting = false;
         CurrentSettings.AlwaysShowDock = alwaysShow;
         if (!alwaysShow && CurrentSettings.SummonMode == SummonMode.AlwaysVisible)
@@ -257,7 +278,7 @@ public sealed class DockController : IDisposable
 
     private void OnAlwaysShowTriggerActivated()
     {
-        if (CurrentSettings.Mode == AppMode.Game)
+        if (_disposed || CurrentSettings.Mode == AppMode.Game)
             return;
 
         bool nextState = !IsEffectivelyPersistent;
@@ -279,6 +300,7 @@ public sealed class DockController : IDisposable
 
     public void ApplyUpdatedSettings(AppSettings updated, bool persist = true)
     {
+        if (_disposed) return;
         updated.Normalize();
         CurrentSettings = updated;
 
@@ -302,7 +324,7 @@ public sealed class DockController : IDisposable
 
     public void SwitchMode(AppMode mode)
     {
-        if (CurrentSettings.Mode == mode) return;
+        if (_disposed || CurrentSettings.Mode == mode) return;
         CurrentSettings.Mode = mode;
         _settingsService.Save(CurrentSettings);
 
@@ -324,6 +346,7 @@ public sealed class DockController : IDisposable
 
     public void OpenSettingsWindow(bool openUpdatesTab = false)
     {
+        if (_disposed) return;
         if (_settingsWindow is not null && _settingsWindow.IsLoaded)
         {
             if (_settingsWindow.WindowState == WindowState.Minimized)
@@ -344,6 +367,7 @@ public sealed class DockController : IDisposable
 
     public void ToggleAllDocksVisibility(bool forceShow, int? initialGraceMs = null)
     {
+        if (_disposed) return;
         if (CurrentSettings.Mode == AppMode.Game)
         {
             HideAllDocksImmediate();
@@ -353,8 +377,12 @@ public sealed class DockController : IDisposable
         bool anyShown = _dockWindows.Values.Any(w => w.IsCurrentlyShown);
         if (anyShown && !forceShow && !IsAlwaysVisible)
         {
+            _activeSummonPersisting = false;
             foreach (var w in _dockWindows.Values)
+            {
+                w.IsAutoHideEnabled = true;
                 w.HideDockAnimated();
+            }
             return;
         }
 
@@ -475,7 +503,8 @@ public sealed class DockController : IDisposable
 
         win.ItemLaunchRequested += item =>
         {
-            var (ok, _, err) = LauncherService.Launch(item.Name, item.TargetPath, item.Arguments, item.WorkingDirectory, item.Kind);
+            var (ok, proc, err) = LauncherService.Launch(item.Name, item.TargetPath, item.Arguments, item.WorkingDirectory, item.Kind);
+            proc?.Dispose();
             if (!ok)
                 _trayService.ShowBalloon("启动失败", $"{item.Name}: {err}");
             else
@@ -491,7 +520,8 @@ public sealed class DockController : IDisposable
 
         win.FrequentItemLaunchRequested += freq =>
         {
-            LauncherService.Launch(freq.Name, freq.TargetPath, kind: freq.Kind);
+            var (_, proc, _) = LauncherService.Launch(freq.Name, freq.TargetPath, kind: freq.Kind);
+            proc?.Dispose();
             _ = RefreshFrequentItemsAsync();
         };
 
@@ -793,6 +823,7 @@ public sealed class DockController : IDisposable
         if (_disposed) return;
         _disposed = true;
 
+        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         _foregroundPolicyTimer.Stop();
         _frequentRefreshTimer.Stop();
         TriggerService.Dispose();

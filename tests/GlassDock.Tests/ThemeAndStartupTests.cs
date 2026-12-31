@@ -196,12 +196,12 @@ public sealed class ThemeAndStartupTests
               "assets": [
                 {
                   "name": "checksums.txt",
-                  "browser_download_url": "https://example.com/checksums.txt",
+                  "browser_download_url": "https://github.com/zhch1233/GlassDock/releases/download/v1.4.0/checksums.txt",
                   "size": 128
                 },
                 {
                   "name": "GlassDock-v1.4.0-win-x64.zip",
-                  "browser_download_url": "https://example.com/GlassDock-v1.4.0-win-x64.zip",
+                  "browser_download_url": "https://github.com/zhch1233/GlassDock/releases/download/v1.4.0/GlassDock-v1.4.0-win-x64.zip",
                   "size": 195000
                 }
               ]

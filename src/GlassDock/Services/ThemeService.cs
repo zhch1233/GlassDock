@@ -94,7 +94,11 @@ public sealed class ThemeService
         if (string.IsNullOrWhiteSpace(safeId))
             safeId = "theme_" + Guid.NewGuid().ToString("N")[..8];
 
-        string filePath = Path.Combine(ThemesDirectory, safeId + ".gtheme.json");
+        string canonicalDir = Path.GetFullPath(ThemesDirectory);
+        string filePath = Path.GetFullPath(Path.Combine(canonicalDir, safeId + ".gtheme.json"));
+        if (!filePath.StartsWith(canonicalDir, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("非法主题文件路径。");
+
         string tmp = filePath + ".tmp";
         File.WriteAllText(tmp, theme.ToFormattedJson());
         File.Move(tmp, filePath, overwrite: true);
@@ -104,6 +108,11 @@ public sealed class ThemeService
     public DockThemeDefinition? ImportThemeFile(string sourcePath)
     {
         if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath))
+            return null;
+
+        // Guard against excessively large files when importing theme JSON
+        var fi = new FileInfo(sourcePath);
+        if (fi.Length > 256 * 1024)
             return null;
 
         var theme = DockThemeDefinition.FromJson(File.ReadAllText(sourcePath));
