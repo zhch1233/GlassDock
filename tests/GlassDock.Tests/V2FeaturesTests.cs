@@ -59,6 +59,17 @@ public sealed class V2FeaturesTests
             0, 0, 100, 48);
 
         Assert.False(keep.IsValid);
+
+        // Verify DPI-independent UIA TaskListButton rect mapping into bridge local coordinates
+        var mapped = NativeTrayControlService.MapRectToBridgeLocal(
+            screenLeft: 173, screenTop: 1516, screenRight: 640, screenBottom: 1600,
+            frameLeft: 0, frameTop: 1516, frameWidth: 2560, frameHeight: 84,
+            bridgeWidth: 2560, bridgeHeight: 84);
+        Assert.True(mapped.IsValid);
+        Assert.Equal(173, mapped.Left);
+        Assert.Equal(640, mapped.Right);
+        Assert.Equal(0, mapped.Top);
+        Assert.Equal(84, mapped.Bottom);
     }
 
     [Fact]

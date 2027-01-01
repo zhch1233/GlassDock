@@ -1,3 +1,4 @@
+using System.Windows.Automation;
 using GlassDock.Native;
 
 namespace GlassDock.Services;
@@ -12,21 +13,29 @@ public readonly record struct TrayClipRect(int Left, int Top, int Right, int Bot
 
 /// <summary>
 /// Safely hides and restores the Windows native taskbar notification/system tray area
-/// (TrayNotifyWnd + Windows 11 DesktopWindowContentBridge region clip) while keeping
-/// the rest of the taskbar untouched. Always restores automatically on Dispose, Game Mode,
-/// or toggle OFF so the user's taskbar is never left altered.
+/// AND/OR the native taskbar running app buttons strip using pure visual region clipping
+/// (SetWindowRgn + CombineRgn RGN_DIFF on DesktopWindowContentBridge).
+/// NEVER touches ITaskbarList.DeleteTab or application window styles, so Windows native
+/// Alt+Tab, Win+Tab, Snap Assist, and window thumbnails remain 100% intact!
+/// Always restores automatically on Dispose, Game Mode, crash, or toggle OFF.
 /// </summary>
 public sealed class NativeTrayControlService : IDisposable
 {
     private readonly object _sync = new();
-    private readonly HashSet<IntPtr> _hiddenNotifyWindows = [];
+    private readonly HashSet<IntPtr> _hiddenChildWindows = [];
     private readonly HashSet<IntPtr> _clippedBridgeWindows = [];
-    private bool _isHidden;
+    private bool _hideTray;
+    private bool _hideTaskbarApps;
     private bool _disposed;
 
     public bool IsNativeTrayHidden
     {
-        get { lock (_sync) return _isHidden; }
+        get { lock (_sync) return _hideTray; }
+    }
+
+    public bool IsNativeTaskbarAppsHidden
+    {
+        get { lock (_sync) return _hideTaskbarApps; }
     }
 
     /// <summary>
@@ -54,59 +63,77 @@ public sealed class NativeTrayControlService : IDisposable
             int leftSpan = relNotifyLeft;
             int rightSpan = bw - relNotifyRight;
             if (leftSpan >= rightSpan && leftSpan > 0)
-            {
                 return new TrayClipRect(0, 0, leftSpan, bh);
-            }
             if (rightSpan > 0)
-            {
                 return new TrayClipRect(relNotifyRight, 0, bw, bh);
-            }
         }
         else
         {
             int topSpan = relNotifyTop;
             int bottomSpan = bh - relNotifyBottom;
             if (topSpan >= bottomSpan && topSpan > 0)
-            {
                 return new TrayClipRect(0, 0, bw, topSpan);
-            }
             if (bottomSpan > 0)
-            {
                 return new TrayClipRect(0, relNotifyBottom, bw, bh);
-            }
         }
 
         return default;
     }
 
     /// <summary>
-    /// Synchronizes native tray visibility according to desired state.
+    /// Maps a screen-space rectangle (e.g. from UIA TaskListButton bounds) into local bridge coordinates,
+    /// handling any DPI coordinate scaling cleanly.
     /// </summary>
-    public bool SetNativeTrayHidden(bool hide)
+    public static TrayClipRect MapRectToBridgeLocal(
+        double screenLeft, double screenTop, double screenRight, double screenBottom,
+        double frameLeft, double frameTop, double frameWidth, double frameHeight,
+        int bridgeWidth, int bridgeHeight)
+    {
+        if (frameWidth <= 0 || frameHeight <= 0 || bridgeWidth <= 0 || bridgeHeight <= 0)
+            return default;
+
+        double sx = bridgeWidth / frameWidth;
+        double sy = bridgeHeight / frameHeight;
+
+        int l = Math.Clamp((int)Math.Floor((screenLeft - frameLeft) * sx), 0, bridgeWidth);
+        int t = Math.Clamp((int)Math.Floor((screenTop - frameTop) * sy), 0, bridgeHeight);
+        int r = Math.Clamp((int)Math.Ceiling((screenRight - frameLeft) * sx), 0, bridgeWidth);
+        int b = Math.Clamp((int)Math.Ceiling((screenBottom - frameTop) * sy), 0, bridgeHeight);
+
+        return new TrayClipRect(l, t, r, b);
+    }
+
+    public bool SetNativeTrayHidden(bool hide) => ApplyTaskbarVisualClip(hide, _hideTaskbarApps);
+
+    /// <summary>
+    /// Synchronizes visual clipping for both the native system tray area and the native taskbar app buttons area
+    /// without ever touching ITaskbarList (preserving 100% native Alt+Tab!).
+    /// </summary>
+    public bool ApplyTaskbarVisualClip(bool hideNativeTray, bool hideNativeTaskbarApps)
     {
         lock (_sync)
         {
             if (_disposed) return false;
 
-            if (!hide)
+            _hideTray = hideNativeTray;
+            _hideTaskbarApps = hideNativeTaskbarApps;
+
+            if (!hideNativeTray && !hideNativeTaskbarApps)
             {
                 RestoreNativeTrayLocked();
                 return true;
             }
 
-            return HideNativeTrayLocked();
+            return ApplyHideLocked(hideNativeTray, hideNativeTaskbarApps);
         }
     }
 
-    /// <summary>
-    /// Re-applies the clip region if Explorer refreshed or resized the taskbar while hidden.
-    /// </summary>
     public void RefreshIfHidden()
     {
         lock (_sync)
         {
-            if (_disposed || !_isHidden) return;
-            HideNativeTrayLocked();
+            if (_disposed || (!_hideTray && !_hideTaskbarApps)) return;
+            ApplyHideLocked(_hideTray, _hideTaskbarApps);
         }
     }
 
@@ -114,31 +141,30 @@ public sealed class NativeTrayControlService : IDisposable
     {
         lock (_sync)
         {
+            _hideTray = false;
+            _hideTaskbarApps = false;
             RestoreNativeTrayLocked();
         }
     }
 
-    private bool HideNativeTrayLocked()
+    private bool ApplyHideLocked(bool hideTray, bool hideApps)
     {
         try
         {
             bool anyApplied = false;
 
-            // Primary taskbar (Windows 10 & Windows 11)
             IntPtr primaryTaskbar = Win32Interop.FindWindow("Shell_TrayWnd", null);
             if (primaryTaskbar != IntPtr.Zero)
             {
-                anyApplied |= ApplyHideToTaskbar(primaryTaskbar, "TrayNotifyWnd");
+                anyApplied |= ApplyClipToTaskbar(primaryTaskbar, "TrayNotifyWnd", hideTray, hideApps);
             }
 
-            // Secondary monitor taskbars (Windows 11)
             IntPtr sec = IntPtr.Zero;
             while ((sec = Win32Interop.FindWindowEx(IntPtr.Zero, sec, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero)
             {
-                anyApplied |= ApplyHideToTaskbar(sec, "ClockButton");
+                anyApplied |= ApplyClipToTaskbar(sec, "ClockButton", hideTray, hideApps);
             }
 
-            _isHidden = anyApplied;
             return anyApplied;
         }
         catch
@@ -147,40 +173,87 @@ public sealed class NativeTrayControlService : IDisposable
         }
     }
 
-    private bool ApplyHideToTaskbar(IntPtr taskbarHwnd, string notifyClassName)
+    private bool ApplyClipToTaskbar(IntPtr taskbarHwnd, string notifyClassName, bool hideTray, bool hideApps)
     {
         IntPtr notifyHwnd = Win32Interop.FindWindowEx(taskbarHwnd, IntPtr.Zero, notifyClassName, null);
-        if (notifyHwnd == IntPtr.Zero)
-            return false;
+        IntPtr rebarHwnd = Win32Interop.FindWindowEx(taskbarHwnd, IntPtr.Zero, "ReBarWindow32", null);
+        IntPtr taskSwHwnd = rebarHwnd != IntPtr.Zero
+            ? Win32Interop.FindWindowEx(rebarHwnd, IntPtr.Zero, "MSTaskSwWClass", null)
+            : IntPtr.Zero;
 
-        if (!Win32Interop.GetWindowRect(notifyHwnd, out var notifyRect))
-            return false;
+        // Classic Win10 containers
+        if (notifyHwnd != IntPtr.Zero)
+        {
+            Win32Interop.ShowWindow(notifyHwnd, hideTray ? Win32Interop.SW_HIDE : Win32Interop.SW_SHOW);
+            if (hideTray) _hiddenChildWindows.Add(notifyHwnd);
+            else _hiddenChildWindows.Remove(notifyHwnd);
+        }
 
-        // Hide classic notify container
-        Win32Interop.ShowWindow(notifyHwnd, Win32Interop.SW_HIDE);
-        _hiddenNotifyWindows.Add(notifyHwnd);
+        if (taskSwHwnd != IntPtr.Zero)
+        {
+            Win32Interop.ShowWindow(taskSwHwnd, hideApps ? Win32Interop.SW_HIDE : Win32Interop.SW_SHOW);
+            if (hideApps) _hiddenChildWindows.Add(taskSwHwnd);
+            else _hiddenChildWindows.Remove(taskSwHwnd);
+        }
 
-        // On Windows 11, clip the XAML DesktopWindowContentBridge so the rendered tray icons & clock are cleanly hidden
+        // Windows 11 XAML DesktopWindowContentBridge region clipping (visual-only, zero Alt+Tab impact!)
         IntPtr bridgeHwnd = FindTaskbarXamlBridge(taskbarHwnd);
         if (bridgeHwnd != IntPtr.Zero && Win32Interop.GetWindowRect(bridgeHwnd, out var bridgeRect))
         {
-            var keep = ComputeBridgeKeepRegion(
-                bridgeRect.Left, bridgeRect.Top, bridgeRect.Right, bridgeRect.Bottom,
-                notifyRect.Left, notifyRect.Top, notifyRect.Right, notifyRect.Bottom);
-
-            if (keep.IsValid)
+            int bw = bridgeRect.Width;
+            int bh = bridgeRect.Height;
+            if (bw > 0 && bh > 0)
             {
-                IntPtr rgn = Win32Interop.CreateRectRgn(keep.Left, keep.Top, keep.Right, keep.Bottom);
-                if (rgn != IntPtr.Zero)
+                var exclusions = new List<TrayClipRect>();
+
+                if (hideTray && notifyHwnd != IntPtr.Zero && Win32Interop.GetWindowRect(notifyHwnd, out var nr))
                 {
-                    int res = Win32Interop.SetWindowRgn(bridgeHwnd, rgn, true);
-                    if (res == 0)
+                    exclusions.Add(new TrayClipRect(
+                        Math.Clamp(nr.Left - bridgeRect.Left, 0, bw),
+                        Math.Clamp(nr.Top - bridgeRect.Top, 0, bh),
+                        Math.Clamp(nr.Right - bridgeRect.Left, 0, bw),
+                        Math.Clamp(nr.Bottom - bridgeRect.Top, 0, bh)));
+                }
+
+                if (hideApps)
+                {
+                    var appsRect = FindWin11TaskListBoundsInBridgeLocal(taskbarHwnd, bw, bh);
+                    if (appsRect.IsValid)
                     {
-                        Win32Interop.DeleteObject(rgn);
+                        exclusions.Add(appsRect);
                     }
-                    else
+                }
+
+                if (exclusions.Count == 0)
+                {
+                    Win32Interop.SetWindowRgn(bridgeHwnd, IntPtr.Zero, true);
+                    _clippedBridgeWindows.Remove(bridgeHwnd);
+                }
+                else
+                {
+                    IntPtr keepRgn = Win32Interop.CreateRectRgn(0, 0, bw, bh);
+                    if (keepRgn != IntPtr.Zero)
                     {
-                        _clippedBridgeWindows.Add(bridgeHwnd);
+                        foreach (var ex in exclusions)
+                        {
+                            if (!ex.IsValid) continue;
+                            IntPtr cut = Win32Interop.CreateRectRgn(ex.Left, ex.Top, ex.Right, ex.Bottom);
+                            if (cut != IntPtr.Zero)
+                            {
+                                _ = Win32Interop.CombineRgn(keepRgn, keepRgn, cut, Win32Interop.RGN_DIFF);
+                                Win32Interop.DeleteObject(cut);
+                            }
+                        }
+
+                        int res = Win32Interop.SetWindowRgn(bridgeHwnd, keepRgn, true);
+                        if (res == 0)
+                        {
+                            Win32Interop.DeleteObject(keepRgn);
+                        }
+                        else
+                        {
+                            _clippedBridgeWindows.Add(bridgeHwnd);
+                        }
                     }
                 }
             }
@@ -195,6 +268,57 @@ public sealed class NativeTrayControlService : IDisposable
         return true;
     }
 
+    private static TrayClipRect FindWin11TaskListBoundsInBridgeLocal(IntPtr taskbarHwnd, int bridgeW, int bridgeH)
+    {
+        try
+        {
+            var root = AutomationElement.FromHandle(taskbarHwnd);
+            if (root is null) return default;
+
+            var frameRect = root.Current.BoundingRectangle;
+            if (frameRect.IsEmpty || frameRect.Width <= 0 || frameRect.Height <= 0)
+                return default;
+
+            var cond = new PropertyCondition(
+                AutomationElement.ClassNameProperty,
+                "Taskbar.TaskListButtonAutomationPeer");
+            var appBtns = root.FindAll(TreeScope.Descendants, cond);
+            if (appBtns is null || appBtns.Count == 0)
+                return default;
+
+            double minL = double.MaxValue, minT = double.MaxValue;
+            double maxR = double.MinValue, maxB = double.MinValue;
+            bool foundAny = false;
+
+            foreach (AutomationElement btn in appBtns)
+            {
+                try
+                {
+                    var r = btn.Current.BoundingRectangle;
+                    if (r.IsEmpty || r.Width <= 0 || r.Height <= 0) continue;
+                    foundAny = true;
+                    if (r.Left < minL) minL = r.Left;
+                    if (r.Top < minT) minT = r.Top;
+                    if (r.Right > maxR) maxR = r.Right;
+                    if (r.Bottom > maxB) maxB = r.Bottom;
+                }
+                catch { }
+            }
+
+            if (!foundAny) return default;
+
+            // Expand slightly horizontally/vertically by 2px to cleanly clip active indicator pills underneath app icons
+            return MapRectToBridgeLocal(
+                minL - 2, frameRect.Top, maxR + 2, frameRect.Bottom,
+                frameRect.Left, frameRect.Top, frameRect.Width, frameRect.Height,
+                bridgeW, bridgeH);
+        }
+        catch
+        {
+            return default;
+        }
+    }
+
     private void RestoreNativeTrayLocked()
     {
         try
@@ -202,56 +326,44 @@ public sealed class NativeTrayControlService : IDisposable
             foreach (IntPtr bridge in _clippedBridgeWindows)
             {
                 if (bridge != IntPtr.Zero)
-                {
                     Win32Interop.SetWindowRgn(bridge, IntPtr.Zero, true);
-                }
             }
             _clippedBridgeWindows.Clear();
 
-            foreach (IntPtr notify in _hiddenNotifyWindows)
+            foreach (IntPtr child in _hiddenChildWindows)
             {
-                if (notify != IntPtr.Zero)
-                {
-                    Win32Interop.ShowWindow(notify, Win32Interop.SW_SHOW);
-                }
+                if (child != IntPtr.Zero)
+                    Win32Interop.ShowWindow(child, Win32Interop.SW_SHOW);
             }
-            _hiddenNotifyWindows.Clear();
+            _hiddenChildWindows.Clear();
 
-            // Defensive restore even if handles were recreated by Explorer
             IntPtr primaryTaskbar = Win32Interop.FindWindow("Shell_TrayWnd", null);
             if (primaryTaskbar != IntPtr.Zero)
-            {
                 RestoreTaskbarSafely(primaryTaskbar, "TrayNotifyWnd");
-            }
 
             IntPtr sec = IntPtr.Zero;
             while ((sec = Win32Interop.FindWindowEx(IntPtr.Zero, sec, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero)
-            {
                 RestoreTaskbarSafely(sec, "ClockButton");
-            }
         }
-        catch
-        {
-            // Never throw during cleanup/exit.
-        }
-        finally
-        {
-            _isHidden = false;
-        }
+        catch { }
     }
 
     private static void RestoreTaskbarSafely(IntPtr taskbarHwnd, string notifyClassName)
     {
         IntPtr bridgeHwnd = FindTaskbarXamlBridge(taskbarHwnd);
         if (bridgeHwnd != IntPtr.Zero)
-        {
             Win32Interop.SetWindowRgn(bridgeHwnd, IntPtr.Zero, true);
-        }
 
         IntPtr notifyHwnd = Win32Interop.FindWindowEx(taskbarHwnd, IntPtr.Zero, notifyClassName, null);
         if (notifyHwnd != IntPtr.Zero)
-        {
             Win32Interop.ShowWindow(notifyHwnd, Win32Interop.SW_SHOW);
+
+        IntPtr rebarHwnd = Win32Interop.FindWindowEx(taskbarHwnd, IntPtr.Zero, "ReBarWindow32", null);
+        if (rebarHwnd != IntPtr.Zero)
+        {
+            IntPtr taskSwHwnd = Win32Interop.FindWindowEx(rebarHwnd, IntPtr.Zero, "MSTaskSwWClass", null);
+            if (taskSwHwnd != IntPtr.Zero)
+                Win32Interop.ShowWindow(taskSwHwnd, Win32Interop.SW_SHOW);
         }
 
         Win32Interop.RedrawWindow(
@@ -283,6 +395,8 @@ public sealed class NativeTrayControlService : IDisposable
         {
             if (_disposed) return;
             _disposed = true;
+            _hideTray = false;
+            _hideTaskbarApps = false;
             RestoreNativeTrayLocked();
         }
     }

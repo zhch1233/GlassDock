@@ -41,6 +41,7 @@ public sealed class DockController : IDisposable
     private bool _autoEnteredGameMode;
     private string? _lastContextProcessName;
     private int _trayTelemetryTicks;
+    private string _lastTaskbarClipWindowSig = string.Empty;
     private bool _disposed;
 
     public AppSettings CurrentSettings { get; private set; }
@@ -214,6 +215,8 @@ public sealed class DockController : IDisposable
     {
         await RefreshFrequentItemsAsync();
         _cachedRunningSnapshot = RunningProcessTracker.RefreshSnapshot();
+        // Heal any tabs previously hidden by earlier versions so Alt+Tab is immediately intact
+        NativeTaskbarApps.HealAllOpenWindowTabs(_cachedRunningSnapshot.OpenWindows);
         RebuildAndConfigureAllDocks();
         ApplyRuntimeServices();
         RefreshTrayTelemetryOnce();
@@ -256,24 +259,29 @@ public sealed class DockController : IDisposable
 
     public void RestoreNativeTrayImmediately()
     {
-        NativeTrayControl.RestoreNativeTray();
         if (CurrentSettings.TrayIntegration.HideNativeWindowsTray)
         {
             CurrentSettings.TrayIntegration.HideNativeWindowsTray = false;
             SettingsService.Save(CurrentSettings);
             _settingsWindow?.SyncExternalSettings(CurrentSettings);
         }
+        NativeTrayControl.ApplyTaskbarVisualClip(
+            hideNativeTray: false,
+            hideNativeTaskbarApps: CurrentSettings.Mode == AppMode.Work && CurrentSettings.HideRunningAppsFromNativeTaskbar);
     }
 
     public void RestoreNativeTaskbarAppsImmediately()
     {
-        NativeTaskbarApps.RestoreAllTabs();
+        NativeTaskbarApps.HealAllOpenWindowTabs(_cachedRunningSnapshot.OpenWindows);
         if (CurrentSettings.HideRunningAppsFromNativeTaskbar)
         {
             CurrentSettings.HideRunningAppsFromNativeTaskbar = false;
             SettingsService.Save(CurrentSettings);
             _settingsWindow?.SyncExternalSettings(CurrentSettings);
         }
+        NativeTrayControl.ApplyTaskbarVisualClip(
+            hideNativeTray: CurrentSettings.Mode == AppMode.Work && CurrentSettings.TrayIntegration.HideNativeWindowsTray,
+            hideNativeTaskbarApps: false);
     }
 
     public void OpenQuickSearch()
@@ -828,16 +836,14 @@ public sealed class DockController : IDisposable
         _edgeHoverService.ApplySettings(CurrentSettings);
         _trayService.RefreshMenu(CurrentSettings);
 
-        // Native Windows Tray & Taskbar Apps visibility synchronization (always restored in Game Mode!)
+        // Native Windows Tray & Taskbar Apps visual clipping synchronization (Alt+Tab stays 100% intact; always restored in Game Mode!)
         bool shouldHideNativeTray =
             CurrentSettings.Mode == AppMode.Work &&
             CurrentSettings.TrayIntegration.HideNativeWindowsTray;
-        NativeTrayControl.SetNativeTrayHidden(shouldHideNativeTray);
-
         bool shouldHideNativeTaskbarApps =
             CurrentSettings.Mode == AppMode.Work &&
             CurrentSettings.HideRunningAppsFromNativeTaskbar;
-        NativeTaskbarApps.SyncHiddenTabs(shouldHideNativeTaskbarApps, _cachedRunningSnapshot.OpenWindows);
+        NativeTrayControl.ApplyTaskbarVisualClip(shouldHideNativeTray, shouldHideNativeTaskbarApps);
 
         bool anyDockNeedsTray = CurrentSettings.EnableMultiDock
             ? CurrentSettings.Docks.Any(d => d.IsEnabled && d.ShowSystemTrayWidget)
@@ -888,7 +894,8 @@ public sealed class DockController : IDisposable
         RefreshTrayTelemetryOnce();
 
         _trayTelemetryTicks++;
-        if (_trayTelemetryTicks % 5 == 0 && CurrentSettings.TrayIntegration.HideNativeWindowsTray)
+        if (_trayTelemetryTicks % 5 == 0 &&
+            (CurrentSettings.TrayIntegration.HideNativeWindowsTray || CurrentSettings.HideRunningAppsFromNativeTaskbar))
         {
             NativeTrayControl.RefreshIfHidden();
         }
@@ -934,7 +941,12 @@ public sealed class DockController : IDisposable
 
                 if (CurrentSettings.HideRunningAppsFromNativeTaskbar)
                 {
-                    NativeTaskbarApps.SyncHiddenTabs(true, _cachedRunningSnapshot.OpenWindows);
+                    string sig = string.Join(",", _cachedRunningSnapshot.OpenWindows.Select(w => w.Handle.ToInt64()));
+                    if (sig != _lastTaskbarClipWindowSig)
+                    {
+                        _lastTaskbarClipWindowSig = sig;
+                        _ = Task.Run(() => NativeTrayControl.RefreshIfHidden());
+                    }
                 }
             }
         }

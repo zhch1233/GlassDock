@@ -4,104 +4,17 @@ using GlassDock.Native;
 namespace GlassDock.Services;
 
 /// <summary>
-/// Safely hides and restores open desktop application buttons from the Windows 10/11 native taskbar
-/// using the official Windows Shell COM ITaskbarList interface (DeleteTab / AddTab).
-/// Never modifies target window styles and always restores all hidden tabs on Dispose, Game Mode,
-/// crash, or toggle OFF.
+/// Healing helper that restores any open desktop windows into Windows Shell ITaskbarList (AddTab)
+/// so Alt+Tab and Win+Tab always list every open window cleanly.
+/// Note: Hiding native taskbar app buttons is now performed purely via visual taskbar region clipping
+/// in NativeTrayControlService so ITaskbarList.DeleteTab is NEVER called and Alt+Tab is NEVER disrupted.
 /// </summary>
 public sealed class NativeTaskbarAppsService : IDisposable
 {
-    private readonly object _sync = new();
-    private readonly HashSet<IntPtr> _hiddenTabHandles = [];
-    private bool _disposed;
-
-    public int HiddenTabCount
+    public void HealAllOpenWindowTabs(IReadOnlyList<RunningAppWindowInfo> openWindows)
     {
-        get { lock (_sync) return _hiddenTabHandles.Count; }
-    }
+        if (openWindows.Count == 0) return;
 
-    /// <summary>
-    /// Synchronizes which open desktop application windows have their native Windows taskbar tabs hidden.
-    /// </summary>
-    public void SyncHiddenTabs(bool hideNativeTaskbarApps, IReadOnlyList<RunningAppWindowInfo> openWindows)
-    {
-        lock (_sync)
-        {
-            if (_disposed) return;
-
-            if (!hideNativeTaskbarApps)
-            {
-                if (_hiddenTabHandles.Count > 0)
-                {
-                    RestoreAllTabsLocked();
-                }
-                return;
-            }
-
-            // Prune closed window handles first
-            _hiddenTabHandles.RemoveWhere(h => h == IntPtr.Zero || !Win32Interop.IsWindow(h));
-
-            var toHide = openWindows
-                .Where(w => w.Handle != IntPtr.Zero && !_hiddenTabHandles.Contains(w.Handle))
-                .Select(w => w.Handle)
-                .ToList();
-
-            if (toHide.Count == 0)
-                return;
-
-            WithTaskbarList(tb =>
-            {
-                foreach (IntPtr hwnd in toHide)
-                {
-                    if (Win32Interop.IsWindow(hwnd))
-                    {
-                        tb.DeleteTab(hwnd);
-                        _hiddenTabHandles.Add(hwnd);
-                    }
-                }
-            });
-        }
-    }
-
-    public void RestoreAllTabs()
-    {
-        lock (_sync)
-        {
-            RestoreAllTabsLocked();
-        }
-    }
-
-    private void RestoreAllTabsLocked()
-    {
-        if (_hiddenTabHandles.Count == 0)
-            return;
-
-        try
-        {
-            var handles = _hiddenTabHandles.ToList();
-            WithTaskbarList(tb =>
-            {
-                foreach (IntPtr hwnd in handles)
-                {
-                    if (hwnd != IntPtr.Zero && Win32Interop.IsWindow(hwnd) && Win32Interop.IsWindowVisible(hwnd))
-                    {
-                        tb.AddTab(hwnd);
-                    }
-                }
-            });
-        }
-        catch
-        {
-            // Never throw during cleanup/exit.
-        }
-        finally
-        {
-            _hiddenTabHandles.Clear();
-        }
-    }
-
-    private static void WithTaskbarList(Action<ITaskbarList> action)
-    {
         ITaskbarList? taskbarList = null;
         try
         {
@@ -110,17 +23,27 @@ public sealed class NativeTaskbarAppsService : IDisposable
             taskbarList = (ITaskbarList?)Activator.CreateInstance(type);
             if (taskbarList is null) return;
             taskbarList.HrInit();
-            action(taskbarList);
+
+            foreach (var w in openWindows)
+            {
+                if (w.Handle != IntPtr.Zero && Win32Interop.IsWindow(w.Handle) && Win32Interop.IsWindowVisible(w.Handle))
+                {
+                    taskbarList.AddTab(w.Handle);
+                }
+            }
         }
-        catch
-        {
-            // Ignore COM failures gracefully if Explorer is restarting.
-        }
+        catch { }
         finally
         {
             if (taskbarList is not null && Marshal.IsComObject(taskbarList))
                 Marshal.ReleaseComObject(taskbarList);
         }
+    }
+
+    public void RestoreAllTabs()
+    {
+        // Visual clipping is restored by NativeTrayControlService.RestoreNativeTray();
+        // nothing was removed from ITaskbarList.
     }
 
     [ComImport]
@@ -137,11 +60,5 @@ public sealed class NativeTaskbarAppsService : IDisposable
 
     public void Dispose()
     {
-        lock (_sync)
-        {
-            if (_disposed) return;
-            _disposed = true;
-            RestoreAllTabsLocked();
-        }
     }
 }

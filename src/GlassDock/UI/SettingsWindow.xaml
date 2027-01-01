@@ -463,7 +463,7 @@
 
                             <CheckBox x:Name="HideNativeTaskbarAppsCheck"
                                       Style="{StaticResource PillToggleStyle}"
-                                      Content="让打开的应用不在 Windows 原生任务栏中加载（通过 ITaskbarList 隐藏，安全退出自动恢复）"
+                                      Content="隐藏 Windows 原生任务栏上的应用图标区（纯视觉裁剪，完全不影响 Alt+Tab 切窗，退出自动恢复）"
                                       Margin="0,0,0,12"
                                       Checked="HideNativeTaskbarAppsCheck_Changed"
                                       Unchecked="HideNativeTaskbarAppsCheck_Changed"/>
