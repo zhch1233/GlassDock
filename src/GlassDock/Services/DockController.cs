@@ -415,7 +415,10 @@ public sealed class DockController : IDisposable
                 _iconService,
                 onAppClicked: ActivateTrayApp,
                 onRestoreNativeTray: RestoreNativeTrayImmediately,
-                onOpenFlyout: OpenSystemFlyout);
+                onOpenFlyout: OpenSystemFlyout,
+                onExitTrayApp: ExitTrayAppAndRefreshAsync,
+                onPinTrayApp: PinTrayAppToDock,
+                onOpenFolder: path => LauncherService.OpenContainingFolder(path));
         }
 
         if (_trayAppsPopup.IsVisible)
@@ -460,6 +463,40 @@ public sealed class DockController : IDisposable
         {
             var (_, proc, _) = LauncherService.Launch(app.Name, app.ExecutablePath, kind: DockItemKind.Application);
             proc?.Dispose();
+        }
+    }
+
+    private async Task<IReadOnlyList<ActiveTrayAppInfo>> ExitTrayAppAndRefreshAsync(ActiveTrayAppInfo app, bool entireProcessTree)
+    {
+        bool stopped = await RunningProcessTracker.ExitTrayAppAsync(app.ProcessId, app.ExecutablePath, entireProcessTree);
+        if (!stopped)
+        {
+            _trayService.ShowBalloon("无法关闭该托盘应用", $"{app.Name} 可能是系统保护进程或需要管理员权限。");
+        }
+
+        _cachedRunningSnapshot = RunningProcessTracker.RefreshSnapshot();
+        foreach (var d in _dockWindows.Values)
+            d.UpdateRunningAppsSnapshot(_cachedRunningSnapshot);
+
+        var refreshed = SystemTrayStatus.RefreshActiveTrayAppsNow();
+        RefreshTrayTelemetryOnce();
+        return refreshed;
+    }
+
+    private void PinTrayAppToDock(ActiveTrayAppInfo app)
+    {
+        if (string.IsNullOrWhiteSpace(app.ExecutablePath)) return;
+        if (!CurrentSettings.PinnedItems.Any(p => p.TargetPath.Equals(app.ExecutablePath, StringComparison.OrdinalIgnoreCase)))
+        {
+            CurrentSettings.PinnedItems.Add(new DockItem
+            {
+                Name = app.Name,
+                TargetPath = app.ExecutablePath,
+                Kind = DockItemKind.Application,
+                Order = CurrentSettings.PinnedItems.Count
+            });
+            ApplyUpdatedSettings(CurrentSettings, persist: true);
+            _settingsWindow?.SyncExternalSettings(CurrentSettings);
         }
     }
 
@@ -1089,6 +1126,7 @@ public sealed class DockController : IDisposable
         win.TrayAppsDrawerRequested += OpenTrayAppsDrawer;
         win.TrayFlyoutRequested += OpenSystemFlyout;
         win.TrayAppClicked += ActivateTrayApp;
+        win.TrayAppExitRequested += async (app, entireTree) => await ExitTrayAppAndRefreshAsync(app, entireTree);
         win.TrayVolumeMuteToggleRequested += () =>
         {
             SystemTrayStatus.ToggleMute();

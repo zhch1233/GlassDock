@@ -303,6 +303,94 @@ public sealed class RunningProcessTrackerService
         return false;
     }
 
+    private static readonly HashSet<string> ProtectedSystemProcesses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "explorer", "dwm", "csrss", "wininit", "winlogon", "lsass", "services",
+        "smss", "svchost", "System", "Idle", "Registry", "GlassDock", "sihost",
+        "taskhostw", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost"
+    };
+
+    public static bool IsProtectedSystemProcess(string? processName)
+    {
+        if (string.IsNullOrWhiteSpace(processName)) return true;
+        string norm = AutoModeAndContextEvaluator.NormalizeProcessToken(processName);
+        return string.IsNullOrWhiteSpace(norm) || ProtectedSystemProcesses.Contains(norm);
+    }
+
+    /// <summary>
+    /// Exits a background tray application cleanly: attempts WM_CLOSE / CloseMainWindow first,
+    /// then terminates tray-resident processes that stay hidden in the tray. Refuses to kill critical OS processes.
+    /// </summary>
+    public async Task<bool> ExitTrayAppAsync(int processId, string? executablePath = null, bool entireProcessTree = false)
+    {
+        var targetPids = new HashSet<int>();
+        if (processId > 0 && processId != Environment.ProcessId)
+            targetPids.Add(processId);
+
+        string? procName = ExtractNormalizedProcessName(executablePath);
+        if (targetPids.Count == 0 && !string.IsNullOrWhiteSpace(procName))
+        {
+            try
+            {
+                foreach (var p in Process.GetProcessesByName(procName))
+                {
+                    try
+                    {
+                        if (p.Id != Environment.ProcessId) targetPids.Add(p.Id);
+                    }
+                    finally { p.Dispose(); }
+                }
+            }
+            catch { }
+        }
+
+        if (targetPids.Count == 0)
+            return false;
+
+        bool anyStopped = false;
+        foreach (int pid in targetPids)
+        {
+            try
+            {
+                using var proc = Process.GetProcessById(pid);
+                if (IsProtectedSystemProcess(proc.ProcessName))
+                    continue;
+
+                // 1. Try graceful close on all windows belonging to this process
+                var handles = FindWindowsByProcessId(pid);
+                foreach (var h in handles)
+                {
+                    Win32Interop.PostMessage(h, Win32Interop.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                }
+                try { proc.CloseMainWindow(); } catch { }
+
+                // Wait briefly for graceful exit
+                bool exited = await Task.Run(() =>
+                {
+                    try { return proc.WaitForExit(450); }
+                    catch { return true; }
+                });
+
+                if (!exited)
+                {
+                    proc.Kill(entireProcessTree);
+                    await Task.Run(() =>
+                    {
+                        try { proc.WaitForExit(800); } catch { }
+                    });
+                }
+
+                anyStopped = true;
+            }
+            catch
+            {
+                // Process already exited or access denied (elevated process).
+            }
+        }
+
+        return anyStopped;
+    }
+
     public int CloseRunningWindows(string targetPath)
     {
         string? procName = ExtractNormalizedProcessName(targetPath);

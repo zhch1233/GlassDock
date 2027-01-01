@@ -14,20 +14,31 @@ public partial class TrayAppsPopupWindow : Window
     private readonly Action<ActiveTrayAppInfo> _onAppClicked;
     private readonly Action _onRestoreNativeTray;
     private readonly Action<SystemFlyoutKind, Point>? _onOpenFlyout;
+    private readonly Func<ActiveTrayAppInfo, bool, Task<IReadOnlyList<ActiveTrayAppInfo>>>? _onExitTrayApp;
+    private readonly Action<ActiveTrayAppInfo>? _onPinTrayApp;
+    private readonly Action<string>? _onOpenFolder;
     private Point _lastAnchorDip;
+    private bool _lastNativeTrayHidden;
+    private bool _isContextMenuOpen;
     private bool _isHidden;
 
     public TrayAppsPopupWindow(
         IconService iconService,
         Action<ActiveTrayAppInfo> onAppClicked,
         Action onRestoreNativeTray,
-        Action<SystemFlyoutKind, Point>? onOpenFlyout = null)
+        Action<SystemFlyoutKind, Point>? onOpenFlyout = null,
+        Func<ActiveTrayAppInfo, bool, Task<IReadOnlyList<ActiveTrayAppInfo>>>? onExitTrayApp = null,
+        Action<ActiveTrayAppInfo>? onPinTrayApp = null,
+        Action<string>? onOpenFolder = null)
     {
         InitializeComponent();
         _iconService = iconService;
         _onAppClicked = onAppClicked;
         _onRestoreNativeTray = onRestoreNativeTray;
         _onOpenFlyout = onOpenFlyout;
+        _onExitTrayApp = onExitTrayApp;
+        _onPinTrayApp = onPinTrayApp;
+        _onOpenFolder = onOpenFolder;
         SourceInitialized += (_, _) => GlassDock.Native.WindowBackdropHelper.DisableLayeredWindowDwmFrame(this);
     }
 
@@ -38,22 +49,8 @@ public partial class TrayAppsPopupWindow : Window
     {
         _isHidden = false;
         _lastAnchorDip = screenAnchorDip;
-        AppsWrapPanel.Children.Clear();
-        CountBadgeText.Text = $"{apps.Count} 个运行中";
-        RestoreNativeTrayBtn.Visibility = isNativeTrayHidden ? Visibility.Visible : Visibility.Collapsed;
-
-        if (apps.Count == 0)
-        {
-            EmptyAppsText.Visibility = Visibility.Visible;
-        }
-        else
-        {
-            EmptyAppsText.Visibility = Visibility.Collapsed;
-            foreach (var app in apps)
-            {
-                AppsWrapPanel.Children.Add(CreateAppTile(app));
-            }
-        }
+        _lastNativeTrayHidden = isNativeTrayHidden;
+        PopulateApps(apps, isNativeTrayHidden);
 
         UpdateLayout();
         Measure(new Size(Width, double.PositiveInfinity));
@@ -85,6 +82,26 @@ public partial class TrayAppsPopupWindow : Window
         Top = top;
         Show();
         Activate();
+    }
+
+    private void PopulateApps(IReadOnlyList<ActiveTrayAppInfo> apps, bool isNativeTrayHidden)
+    {
+        AppsWrapPanel.Children.Clear();
+        CountBadgeText.Text = $"{apps.Count} 个运行中";
+        RestoreNativeTrayBtn.Visibility = isNativeTrayHidden ? Visibility.Visible : Visibility.Collapsed;
+
+        if (apps.Count == 0)
+        {
+            EmptyAppsText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            EmptyAppsText.Visibility = Visibility.Collapsed;
+            foreach (var app in apps)
+            {
+                AppsWrapPanel.Children.Add(CreateAppTile(app));
+            }
+        }
     }
 
     private UIElement CreateAppTile(ActiveTrayAppInfo app)
@@ -127,7 +144,7 @@ public partial class TrayAppsPopupWindow : Window
             CornerRadius = new CornerRadius(10),
             Background = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255)),
             Cursor = Cursors.Hand,
-            ToolTip = app.Tooltip,
+            ToolTip = $"{app.Tooltip}\n左键唤出 · 右键可关闭或退出应用",
             Child = stack
         };
 
@@ -139,6 +156,59 @@ public partial class TrayAppsPopupWindow : Window
             Dismiss();
             _onAppClicked(app);
         };
+
+        var menu = new ContextMenu();
+        menu.Opened += (_, _) => _isContextMenuOpen = true;
+        menu.Closed += (_, _) => _isContextMenuOpen = false;
+
+        var openMi = new MenuItem { Header = $"▶ 唤出 {app.Name}" };
+        openMi.Click += (_, _) =>
+        {
+            Dismiss();
+            _onAppClicked(app);
+        };
+        menu.Items.Add(openMi);
+
+        if (_onPinTrayApp is not null && !string.IsNullOrWhiteSpace(app.ExecutablePath))
+        {
+            var pinMi = new MenuItem { Header = "📌 固定到工具栏" };
+            pinMi.Click += (_, _) => _onPinTrayApp(app);
+            menu.Items.Add(pinMi);
+        }
+
+        if (_onOpenFolder is not null && !string.IsNullOrWhiteSpace(app.ExecutablePath))
+        {
+            var folderMi = new MenuItem { Header = "📂 打开所在文件夹" };
+            folderMi.Click += (_, _) =>
+            {
+                Dismiss();
+                _onOpenFolder(app.ExecutablePath);
+            };
+            menu.Items.Add(folderMi);
+        }
+
+        if (_onExitTrayApp is not null)
+        {
+            menu.Items.Add(new Separator());
+
+            var exitMi = new MenuItem { Header = $"✕ 退出 / 关闭 {app.Name}" };
+            exitMi.Click += async (_, _) =>
+            {
+                var updated = await _onExitTrayApp(app, false);
+                if (!_isHidden) PopulateApps(updated, _lastNativeTrayHidden);
+            };
+            menu.Items.Add(exitMi);
+
+            var forceMi = new MenuItem { Header = "⚠ 强制结束整个进程树" };
+            forceMi.Click += async (_, _) =>
+            {
+                var updated = await _onExitTrayApp(app, true);
+                if (!_isHidden) PopulateApps(updated, _lastNativeTrayHidden);
+            };
+            menu.Items.Add(forceMi);
+        }
+
+        tile.ContextMenu = menu;
         return tile;
     }
 
@@ -187,6 +257,7 @@ public partial class TrayAppsPopupWindow : Window
 
     private void Window_Deactivated(object sender, EventArgs e)
     {
+        if (_isContextMenuOpen) return;
         Dismiss();
     }
 

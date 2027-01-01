@@ -344,6 +344,13 @@ public sealed class V2FeaturesTests
         Assert.Equal(
             RunningProcessTrackerService.WindowClickAction.Activate,
             RunningProcessTrackerService.DecideWindowClickAction([w1], w1, isForegroundMinimized: true));
+
+        // Critical OS processes must never be terminated by tray exit helper
+        Assert.True(RunningProcessTrackerService.IsProtectedSystemProcess("explorer.exe"));
+        Assert.True(RunningProcessTrackerService.IsProtectedSystemProcess("dwm"));
+        Assert.True(RunningProcessTrackerService.IsProtectedSystemProcess("GlassDock"));
+        Assert.False(RunningProcessTrackerService.IsProtectedSystemProcess("QQ"));
+        Assert.False(RunningProcessTrackerService.IsProtectedSystemProcess("steam.exe"));
     }
 
     [Fact]

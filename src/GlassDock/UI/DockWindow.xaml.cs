@@ -102,6 +102,7 @@ public partial class DockWindow : Window
     public event Action<Point>? TrayAppsDrawerRequested;
     public event Action<Dialogs.SystemFlyoutKind, Point>? TrayFlyoutRequested;
     public event Action<ActiveTrayAppInfo>? TrayAppClicked;
+    public event Action<ActiveTrayAppInfo, bool>? TrayAppExitRequested;
     public event Action? TrayVolumeMuteToggleRequested;
     public event Action<int>? TrayVolumeDeltaRequested;
     public event Action? RestoreNativeTrayRequested;
@@ -463,16 +464,48 @@ public partial class DockWindow : Window
                 Margin = new Thickness(1),
                 Cursor = Cursors.Hand,
                 Child = img,
-                ToolTip = CreateRichToolTip(app.Name, "后台托盘应用 · 点击唤出", app.Tooltip)
+                ToolTip = CreateRichToolTip(app.Name, "后台托盘应用 · 左键唤出 · 右键关闭", app.Tooltip)
             };
             ConfigureToolTipTiming(miniBtn);
             miniBtn.MouseEnter += (_, _) => miniBtn.Background = new SolidColorBrush(Color.FromArgb(46, 255, 255, 255));
             miniBtn.MouseLeave += (_, _) => miniBtn.Background = Brushes.Transparent;
+            var captured = app;
             miniBtn.MouseLeftButtonUp += (_, e) =>
             {
                 e.Handled = true;
-                TrayAppClicked?.Invoke(app);
+                TrayAppClicked?.Invoke(captured);
             };
+
+            var menu = new ContextMenu();
+            menu.Opened += (_, _) => _isContextMenuOpen = true;
+            menu.Closed += (_, _) =>
+            {
+                _isContextMenuOpen = false;
+                ScheduleAutoHideIfNeeded();
+            };
+
+            var openMi = new MenuItem { Header = $"▶ 唤出 {captured.Name}" };
+            openMi.Click += (_, _) => TrayAppClicked?.Invoke(captured);
+            menu.Items.Add(openMi);
+
+            if (!string.IsNullOrWhiteSpace(captured.ExecutablePath))
+            {
+                var folderMi = new MenuItem { Header = "📂 打开所在文件夹" };
+                folderMi.Click += (_, _) => OpenFolderRequested?.Invoke(captured.ExecutablePath);
+                menu.Items.Add(folderMi);
+            }
+
+            menu.Items.Add(new Separator());
+
+            var exitMi = new MenuItem { Header = $"✕ 退出 / 关闭 {captured.Name}" };
+            exitMi.Click += (_, _) => TrayAppExitRequested?.Invoke(captured, false);
+            menu.Items.Add(exitMi);
+
+            var killMi = new MenuItem { Header = "⚠ 强制结束进程树" };
+            killMi.Click += (_, _) => TrayAppExitRequested?.Invoke(captured, true);
+            menu.Items.Add(killMi);
+
+            miniBtn.ContextMenu = menu;
             _trayAppsMiniPanel.Children.Add(miniBtn);
         }
     }
