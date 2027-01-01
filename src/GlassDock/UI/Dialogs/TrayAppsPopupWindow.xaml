@@ -7,7 +7,7 @@
         ShowInTaskbar="False"
         Topmost="True"
         ResizeMode="NoResize"
-        Width="310"
+        Width="334"
         SizeToContent="Height"
         WindowStartupLocation="Manual"
         Deactivated="Window_Deactivated"
@@ -42,17 +42,18 @@
 
             <Border Height="1" Background="#22FFFFFF" Margin="0,8,0,8"/>
 
-            <!-- Quick Windows System Links -->
+            <!-- Quick Visual Flyouts & System Settings -->
             <UniformGrid Columns="3" Margin="0,0,0,6">
-                <Button Content="📶 网络设置" Margin="2" Padding="6,5" FontSize="11.5" Click="OpenNetworkSettings_Click"/>
-                <Button Content="🔊 音量合成" Margin="2" Padding="6,5" FontSize="11.5" Click="OpenVolumeSettings_Click"/>
-                <Button Content="⚙ 系统设置" Margin="2" Padding="6,5" FontSize="11.5" Click="OpenSystemSettings_Click"/>
+                <Button Content="📶 网络面板" Style="{StaticResource FlatButtonStyle}" Margin="2" Padding="6,6" FontSize="11.5" Click="OpenNetworkSettings_Click"/>
+                <Button Content="🔊 声音合成" Style="{StaticResource FlatButtonStyle}" Margin="2" Padding="6,6" FontSize="11.5" Click="OpenVolumeSettings_Click"/>
+                <Button Content="⚙ 系统设置" Style="{StaticResource FlatButtonStyle}" Margin="2" Padding="6,6" FontSize="11.5" Click="OpenSystemSettings_Click"/>
             </UniformGrid>
 
             <Button x:Name="RestoreNativeTrayBtn"
                     Content="↺ 立即恢复 Windows 原生托盘显示"
-                    Padding="8,5"
-                    FontSize="11.5"
+                    Style="{StaticResource AccentButtonStyle}"
+                    Padding="8,6"
+                    FontSize="12"
                     Margin="2,2,2,0"
                     Click="RestoreNativeTrayBtn_Click"/>
         </StackPanel>

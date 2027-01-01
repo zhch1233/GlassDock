@@ -33,6 +33,7 @@ public sealed class DockController : IDisposable
     private SettingsWindow? _settingsWindow;
     private QuickSearchWindow? _quickSearchWindow;
     private TrayAppsPopupWindow? _trayAppsPopup;
+    private SystemFlyoutWindow? _systemFlyoutWindow;
     private List<FrequentItem> _cachedFrequentItems = [];
     private List<InstalledAppInfo> _cachedInstalledApps = [];
     private HashSet<string> _cachedRunningProcesses = new(StringComparer.OrdinalIgnoreCase);
@@ -55,6 +56,7 @@ public sealed class DockController : IDisposable
     public ItemLauncherService LauncherService { get; }
     public NativeTrayControlService NativeTrayControl { get; }
     public SystemTrayStatusService SystemTrayStatus { get; }
+    public SystemFlyoutBackendService SystemFlyoutBackend { get; }
     public RunningProcessTrackerService RunningProcessTracker { get; }
     public WindowLayoutCaptureService WindowLayoutCapture { get; }
 
@@ -79,6 +81,7 @@ public sealed class DockController : IDisposable
         FrequentItemsService = new FrequentItemsService(SettingsService.SettingsDirectory);
         NativeTrayControl = new NativeTrayControlService();
         SystemTrayStatus = new SystemTrayStatusService();
+        SystemFlyoutBackend = new SystemFlyoutBackendService(SystemTrayStatus);
         RunningProcessTracker = new RunningProcessTrackerService();
         WindowLayoutCapture = new WindowLayoutCaptureService();
         LauncherService = new ItemLauncherService(FrequentItemsService, SystemTrayStatus);
@@ -390,12 +393,15 @@ public sealed class DockController : IDisposable
     {
         if (_disposed) return;
 
+        _systemFlyoutWindow?.Dismiss();
+
         if (_trayAppsPopup is null)
         {
             _trayAppsPopup = new TrayAppsPopupWindow(
                 _iconService,
                 onAppClicked: ActivateTrayApp,
-                onRestoreNativeTray: RestoreNativeTrayImmediately);
+                onRestoreNativeTray: RestoreNativeTrayImmediately,
+                onOpenFlyout: OpenSystemFlyout);
         }
 
         if (_trayAppsPopup.IsVisible)
@@ -406,6 +412,29 @@ public sealed class DockController : IDisposable
 
         var activeApps = SystemTrayStatus.RefreshActiveTrayAppsNow();
         _trayAppsPopup.ShowNearAnchor(activeApps, screenAnchorDip, NativeTrayControl.IsNativeTrayHidden);
+    }
+
+    private void OpenSystemFlyout(SystemFlyoutKind kind, Point screenAnchorDip)
+    {
+        if (_disposed) return;
+
+        _trayAppsPopup?.Dismiss();
+
+        if (_systemFlyoutWindow is null)
+        {
+            _systemFlyoutWindow = new SystemFlyoutWindow(
+                SystemFlyoutBackend,
+                _iconService,
+                onAudioChanged: RefreshTrayTelemetryOnce);
+        }
+
+        if (_systemFlyoutWindow.IsVisible && _systemFlyoutWindow.ActiveKind == kind)
+        {
+            _systemFlyoutWindow.Dismiss();
+            return;
+        }
+
+        _systemFlyoutWindow.ShowForKind(kind, screenAnchorDip);
     }
 
     private void ActivateTrayApp(ActiveTrayAppInfo app)
@@ -626,6 +655,7 @@ public sealed class DockController : IDisposable
             HideAllDocksImmediate();
             _quickSearchWindow?.Dismiss();
             _trayAppsPopup?.Dismiss();
+            _systemFlyoutWindow?.Dismiss();
             _trayService.ShowBalloon(
                 isAutomatic ? "自动游戏模式已生效" : "GlassDock 已切换至游戏模式",
                 "所有工具栏已静默隐藏在托盘，原生任务栏托盘已自动恢复。");
@@ -983,6 +1013,7 @@ public sealed class DockController : IDisposable
         };
         win.QuickSearchRequested += OpenQuickSearch;
         win.TrayAppsDrawerRequested += OpenTrayAppsDrawer;
+        win.TrayFlyoutRequested += OpenSystemFlyout;
         win.TrayAppClicked += ActivateTrayApp;
         win.TrayVolumeMuteToggleRequested += () =>
         {
@@ -1294,6 +1325,8 @@ public sealed class DockController : IDisposable
             ownHandles.Add(new System.Windows.Interop.WindowInteropHelper(_quickSearchWindow).Handle);
         if (_trayAppsPopup is not null)
             ownHandles.Add(new System.Windows.Interop.WindowInteropHelper(_trayAppsPopup).Handle);
+        if (_systemFlyoutWindow is not null)
+            ownHandles.Add(new System.Windows.Interop.WindowInteropHelper(_systemFlyoutWindow).Handle);
 
         return _fullscreenDetector.DetectCurrentState(ownHandles);
     }
@@ -1327,6 +1360,7 @@ public sealed class DockController : IDisposable
 
         try { _quickSearchWindow?.Close(); } catch { }
         try { _trayAppsPopup?.Close(); } catch { }
+        try { _systemFlyoutWindow?.Close(); } catch { }
         try { _settingsWindow?.Close(); } catch { }
     }
 }

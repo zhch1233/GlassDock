@@ -72,26 +72,41 @@ internal static class WindowBackdropHelper
     }
 
     /// <summary>
-    /// Optionally enables Windows 11 DWM Acrylic backdrop on transparent dock/Spotlight windows.
-    /// Safe no-op on Windows 10 or layered windows that do not accept system backdrop attributes.
+    /// Ensures Windows 11 DWM never draws an outer rectangular system border around a transparent
+    /// layered pill/flyout WPF window (AllowsTransparency="True").
     /// </summary>
-    public static void ApplyOptionalAcrylicBackdrop(Window window, bool enabled)
+    public static void DisableLayeredWindowDwmFrame(Window window)
     {
         try
         {
-            if (Environment.OSVersion.Version.Build < 22621) return;
             var hwnd = new WindowInteropHelper(window).Handle;
             if (hwnd == IntPtr.Zero) return;
 
-            int cornerPref = Win32Interop.DWMWCP_ROUND;
-            _ = Win32Interop.DwmSetWindowAttribute(hwnd, Win32Interop.DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref, sizeof(int));
+            int noRound = Win32Interop.DWMWCP_DONOTROUND;
+            _ = Win32Interop.DwmSetWindowAttribute(hwnd, Win32Interop.DWMWA_WINDOW_CORNER_PREFERENCE, ref noRound, sizeof(int));
 
-            int backdrop = enabled ? Win32Interop.DWMSBT_TRANSIENTWINDOW : 1 /* DWMSBT_NONE */;
-            _ = Win32Interop.DwmSetWindowAttribute(hwnd, Win32Interop.DWMWA_SYSTEMBACKDROP_TYPE, ref backdrop, sizeof(int));
+            int noBorder = Win32Interop.DWMWA_COLOR_NONE;
+            _ = Win32Interop.DwmSetWindowAttribute(hwnd, Win32Interop.DWMWA_BORDER_COLOR, ref noBorder, sizeof(int));
+
+            if (Environment.OSVersion.Version.Build >= 22621)
+            {
+                int noBackdrop = Win32Interop.DWMSBT_NONE;
+                _ = Win32Interop.DwmSetWindowAttribute(hwnd, Win32Interop.DWMWA_SYSTEMBACKDROP_TYPE, ref noBackdrop, sizeof(int));
+            }
         }
         catch
         {
-            // Ignore gracefully on unsupported systems.
+            // Safe no-op on Windows 10 or unsupported DWM builds.
         }
+    }
+
+    /// <summary>
+    /// Keeps transparent dock windows free of rectangular Win11 DWM borders; visual acrylic frost
+    /// is rendered strictly inside the rounded GlassCapsule in WPF.
+    /// </summary>
+    public static void ApplyOptionalAcrylicBackdrop(Window window, bool enabled)
+    {
+        _ = enabled;
+        DisableLayeredWindowDwmFrame(window);
     }
 }

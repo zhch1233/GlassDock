@@ -13,17 +13,22 @@ public partial class TrayAppsPopupWindow : Window
     private readonly IconService _iconService;
     private readonly Action<ActiveTrayAppInfo> _onAppClicked;
     private readonly Action _onRestoreNativeTray;
+    private readonly Action<SystemFlyoutKind, Point>? _onOpenFlyout;
+    private Point _lastAnchorDip;
     private bool _isHidden;
 
     public TrayAppsPopupWindow(
         IconService iconService,
         Action<ActiveTrayAppInfo> onAppClicked,
-        Action onRestoreNativeTray)
+        Action onRestoreNativeTray,
+        Action<SystemFlyoutKind, Point>? onOpenFlyout = null)
     {
         InitializeComponent();
         _iconService = iconService;
         _onAppClicked = onAppClicked;
         _onRestoreNativeTray = onRestoreNativeTray;
+        _onOpenFlyout = onOpenFlyout;
+        SourceInitialized += (_, _) => GlassDock.Native.WindowBackdropHelper.DisableLayeredWindowDwmFrame(this);
     }
 
     public void ShowNearAnchor(
@@ -32,6 +37,7 @@ public partial class TrayAppsPopupWindow : Window
         bool isNativeTrayHidden)
     {
         _isHidden = false;
+        _lastAnchorDip = screenAnchorDip;
         AppsWrapPanel.Children.Clear();
         CountBadgeText.Text = $"{apps.Count} 个运行中";
         RestoreNativeTrayBtn.Visibility = isNativeTrayHidden ? Visibility.Visible : Visibility.Collapsed;
@@ -54,11 +60,25 @@ public partial class TrayAppsPopupWindow : Window
         double h = DesiredSize.Height > 40 ? DesiredSize.Height : 220;
 
         var wa = SystemParameters.WorkArea;
-        double left = Math.Clamp(screenAnchorDip.X - Width / 2.0, wa.Left + 8, wa.Right - Width - 8);
-        double top = screenAnchorDip.Y - h - 12;
-        if (top < wa.Top + 8)
+        double left;
+        double top;
+
+        if (screenAnchorDip.X > wa.Right - 140)
         {
-            top = Math.Min(wa.Bottom - h - 8, screenAnchorDip.Y + 24);
+            left = Math.Max(wa.Left + 8, screenAnchorDip.X - Width - 26);
+            top = Math.Clamp(screenAnchorDip.Y - h / 2.0, wa.Top + 8, wa.Bottom - h - 8);
+        }
+        else if (screenAnchorDip.X < wa.Left + 140)
+        {
+            left = Math.Min(wa.Right - Width - 8, screenAnchorDip.X + 26);
+            top = Math.Clamp(screenAnchorDip.Y - h / 2.0, wa.Top + 8, wa.Bottom - h - 8);
+        }
+        else
+        {
+            left = Math.Clamp(screenAnchorDip.X - Width / 2.0, wa.Left + 8, wa.Right - Width - 8);
+            top = screenAnchorDip.Y - h - 18;
+            if (top < wa.Top + 8)
+                top = Math.Min(wa.Bottom - h - 8, screenAnchorDip.Y + 26);
         }
 
         Left = left;
@@ -125,12 +145,22 @@ public partial class TrayAppsPopupWindow : Window
     private void OpenNetworkSettings_Click(object sender, RoutedEventArgs e)
     {
         Dismiss();
+        if (_onOpenFlyout is not null)
+        {
+            _onOpenFlyout(SystemFlyoutKind.Network, _lastAnchorDip);
+            return;
+        }
         try { Process.Start(new ProcessStartInfo("ms-settings:network-wifi") { UseShellExecute = true }); } catch { }
     }
 
     private void OpenVolumeSettings_Click(object sender, RoutedEventArgs e)
     {
         Dismiss();
+        if (_onOpenFlyout is not null)
+        {
+            _onOpenFlyout(SystemFlyoutKind.Sound, _lastAnchorDip);
+            return;
+        }
         try { Process.Start(new ProcessStartInfo("ms-settings:apps-volume") { UseShellExecute = true }); } catch { }
     }
 

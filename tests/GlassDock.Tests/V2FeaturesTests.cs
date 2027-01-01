@@ -274,4 +274,29 @@ public sealed class V2FeaturesTests
         Assert.False(string.IsNullOrWhiteSpace(snap.ImeLabel));
         Assert.NotNull(snap.ActiveTrayApps);
     }
+
+    [Fact]
+    public void SystemFlyoutBackend_CapturesAudioNetworkAndPowerSnapshotsCleanly()
+    {
+        var traySvc = new SystemTrayStatusService();
+        var backend = new SystemFlyoutBackendService(traySvc);
+
+        var (vol, _) = backend.GetMasterVolume();
+        Assert.InRange(vol, 0, 100);
+
+        var sessions = backend.GetActiveAudioSessions();
+        Assert.NotNull(sessions);
+
+        var net = backend.CaptureNetworkSnapshot();
+        Assert.NotNull(net.WifiNetworks);
+        Assert.False(string.IsNullOrWhiteSpace(net.DownloadSpeedText));
+        Assert.False(string.IsNullOrWhiteSpace(net.UploadSpeedText));
+
+        var pwr = backend.CapturePowerSnapshot();
+        Assert.InRange(pwr.BatteryPercent, 0, 100);
+        Assert.False(string.IsNullOrWhiteSpace(pwr.StatusSummary));
+
+        Assert.Equal("512 KB/s", SystemFlyoutBackendService.FormatBytesPerSecond(512 * 1024));
+        Assert.Equal("2.5 MB/s", SystemFlyoutBackendService.FormatBytesPerSecond(2.5 * 1024 * 1024));
+    }
 }

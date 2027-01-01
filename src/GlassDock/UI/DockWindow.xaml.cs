@@ -93,6 +93,7 @@ public partial class DockWindow : Window
     public event Action<string>? SwitchThemeRequested;
     public event Action? QuickSearchRequested;
     public event Action<Point>? TrayAppsDrawerRequested;
+    public event Action<Dialogs.SystemFlyoutKind, Point>? TrayFlyoutRequested;
     public event Action<ActiveTrayAppInfo>? TrayAppClicked;
     public event Action? TrayVolumeMuteToggleRequested;
     public event Action<int>? TrayVolumeDeltaRequested;
@@ -195,7 +196,7 @@ public partial class DockWindow : Window
         if (_trayNetText is not null && _trayNetBtn is not null)
         {
             _trayNetText.Text = !snapshot.IsNetworkConnected ? "⚠" : (snapshot.IsWifi ? "📶" : "🌐");
-            _trayNetBtn.ToolTip = CreateRichToolTip(snapshot.NetworkLabel, "点击打开 Windows 网络设置", null);
+            _trayNetBtn.ToolTip = CreateRichToolTip(snapshot.NetworkLabel, "点击弹出网络状态与 Wi-Fi 控制面板", null);
         }
 
         if (_trayVolText is not null && _trayVolBtn is not null)
@@ -204,7 +205,7 @@ public partial class DockWindow : Window
                 ? "🔇"
                 : (snapshot.VolumePercent < 45 ? "🔉" : "🔊");
             string volState = snapshot.IsMuted ? $"已静音 ({snapshot.VolumePercent}%)" : $"主音量 {snapshot.VolumePercent}%";
-            _trayVolBtn.ToolTip = CreateRichToolTip(volState, "左键静音切换 · 滚轮上下调音量 · 右键音量合成器", null);
+            _trayVolBtn.ToolTip = CreateRichToolTip(volState, "左键弹出声音与分应用控制面板 · 滚轮调音量 · 右键静音", null);
         }
 
         if (_trayBatText is not null && _trayBatBtn is not null)
@@ -779,7 +780,7 @@ public partial class DockWindow : Window
             TrayWidgetPanel.Children.Add(imePill);
         }
 
-        // 5c. Network indicator
+        // 5c. Network indicator (opens compact visual Network & Wi-Fi flyout)
         if (cfg.ShowNetworkIcon)
         {
             _trayNetText = new TextBlock
@@ -799,7 +800,7 @@ public partial class DockWindow : Window
                 Background = Brushes.Transparent,
                 Cursor = Cursors.Hand,
                 Child = _trayNetText,
-                ToolTip = CreateRichToolTip("网络状态", "点击打开 Windows 网络设置", null)
+                ToolTip = CreateRichToolTip("网络状态", "点击弹出网络与 Wi-Fi 面板", null)
             };
             ConfigureToolTipTiming(_trayNetBtn);
             _trayNetBtn.MouseEnter += (_, _) => _trayNetBtn.Background = hoverBg;
@@ -807,12 +808,12 @@ public partial class DockWindow : Window
             _trayNetBtn.MouseLeftButtonUp += (_, e) =>
             {
                 e.Handled = true;
-                try { Process.Start(new ProcessStartInfo("ms-settings:network-wifi") { UseShellExecute = true }); } catch { }
+                TrayFlyoutRequested?.Invoke(Dialogs.SystemFlyoutKind.Network, GetElementCenterScreenDip(_trayNetBtn));
             };
             TrayWidgetPanel.Children.Add(_trayNetBtn);
         }
 
-        // 5d. Volume button (left-click mute, wheel volume +/-4%, right-click volume mixer)
+        // 5d. Volume button (left-click opens compact visual Sound Mixer flyout, wheel adjusts +/-4%, right-click toggles mute)
         if (cfg.ShowVolumeControl)
         {
             _trayVolText = new TextBlock
@@ -832,7 +833,7 @@ public partial class DockWindow : Window
                 Background = Brushes.Transparent,
                 Cursor = Cursors.Hand,
                 Child = _trayVolText,
-                ToolTip = CreateRichToolTip("系统音量", "左键静音切换 · 滚轮调节音量 · 右键音量合成器", null)
+                ToolTip = CreateRichToolTip("系统音量", "左键弹出声音与分应用控制面板 · 滚轮调音量 · 右键静音", null)
             };
             ConfigureToolTipTiming(_trayVolBtn);
             _trayVolBtn.MouseEnter += (_, _) => _trayVolBtn.Background = hoverBg;
@@ -840,12 +841,12 @@ public partial class DockWindow : Window
             _trayVolBtn.MouseLeftButtonUp += (_, e) =>
             {
                 e.Handled = true;
-                TrayVolumeMuteToggleRequested?.Invoke();
+                TrayFlyoutRequested?.Invoke(Dialogs.SystemFlyoutKind.Sound, GetElementCenterScreenDip(_trayVolBtn));
             };
             _trayVolBtn.MouseRightButtonUp += (_, e) =>
             {
                 e.Handled = true;
-                try { Process.Start(new ProcessStartInfo("ms-settings:apps-volume") { UseShellExecute = true }); } catch { }
+                TrayVolumeMuteToggleRequested?.Invoke();
             };
             _trayVolBtn.PreviewMouseWheel += (_, e) =>
             {
@@ -855,7 +856,7 @@ public partial class DockWindow : Window
             TrayWidgetPanel.Children.Add(_trayVolBtn);
         }
 
-        // 5e. Battery indicator
+        // 5e. Battery indicator (left-click opens compact visual Power & Battery flyout)
         if (cfg.ShowBatteryStatus)
         {
             _trayBatText = new TextBlock
@@ -882,7 +883,7 @@ public partial class DockWindow : Window
             _trayBatBtn.MouseLeftButtonUp += (_, e) =>
             {
                 e.Handled = true;
-                try { Process.Start(new ProcessStartInfo("ms-settings:powersleep") { UseShellExecute = true }); } catch { }
+                TrayFlyoutRequested?.Invoke(Dialogs.SystemFlyoutKind.Power, GetElementCenterScreenDip(_trayBatBtn));
             };
             TrayWidgetPanel.Children.Add(_trayBatBtn);
         }
@@ -957,7 +958,7 @@ public partial class DockWindow : Window
                 Background = Brushes.Transparent,
                 Cursor = Cursors.Hand,
                 Child = clockStack,
-                ToolTip = CreateRichToolTip("系统时间与日期", "点击打开日期与时间设置", null)
+                ToolTip = CreateRichToolTip("系统时间与日期", "点击弹出实时时钟与交互月历面板", null)
             };
             ConfigureToolTipTiming(clockBtn);
             clockBtn.MouseEnter += (_, _) => clockBtn.Background = hoverBg;
@@ -965,7 +966,7 @@ public partial class DockWindow : Window
             clockBtn.MouseLeftButtonUp += (_, e) =>
             {
                 e.Handled = true;
-                try { Process.Start(new ProcessStartInfo("ms-settings:dateandtime") { UseShellExecute = true }); } catch { }
+                TrayFlyoutRequested?.Invoke(Dialogs.SystemFlyoutKind.Clock, GetElementCenterScreenDip(clockBtn));
             };
             TrayWidgetPanel.Children.Add(clockBtn);
         }

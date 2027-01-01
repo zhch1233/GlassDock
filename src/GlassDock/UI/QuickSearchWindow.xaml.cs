@@ -22,6 +22,7 @@ public partial class QuickSearchWindow : Window
     public QuickSearchWindow()
     {
         InitializeComponent();
+        SourceInitialized += (_, _) => GlassDock.Native.WindowBackdropHelper.DisableLayeredWindowDwmFrame(this);
     }
 
     public void OpenWithEntries(IReadOnlyList<QuickSearchEntry> entries)
