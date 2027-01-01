@@ -193,10 +193,67 @@ public sealed class RunningProcessTrackerService
         return WindowClickAction.Activate;
     }
 
+    public sealed record WindowCandidateInfo(
+        IntPtr Handle,
+        bool IsVisible,
+        bool IsMinimized,
+        bool IsTopMost,
+        int Width,
+        int Height,
+        string Title)
+    {
+        public long Area => (long)Math.Max(0, Width) * Math.Max(0, Height);
+    }
+
+    /// <summary>
+    /// Pure helper selecting the real primary application window among multiple candidates
+    /// (e.g. QQNT has tiny 32x37 helpers, 322x252 weather popups, and a 1120x784 main window).
+    /// Prefers visible large windows, then minimized windows, then hidden-in-tray large main windows.
+    /// </summary>
+    public static IntPtr SelectBestMainWindow(IReadOnlyList<WindowCandidateInfo> candidates)
+    {
+        var realCandidates = candidates
+            .Where(c => c.Handle != IntPtr.Zero && c.Width >= 200 && c.Height >= 150)
+            .ToList();
+
+        if (realCandidates.Count == 0)
+            return IntPtr.Zero;
+
+        // 1. Visible non-minimized non-topmost main window with largest area
+        var visibleMain = realCandidates
+            .Where(c => c.IsVisible && !c.IsMinimized && !c.IsTopMost)
+            .OrderByDescending(c => c.Area)
+            .FirstOrDefault();
+        if (visibleMain is not null) return visibleMain.Handle;
+
+        // 2. Any visible non-minimized window with largest area
+        var visibleAny = realCandidates
+            .Where(c => c.IsVisible && !c.IsMinimized)
+            .OrderByDescending(c => c.Area)
+            .FirstOrDefault();
+        if (visibleAny is not null) return visibleAny.Handle;
+
+        // 3. Minimized window
+        var minimized = realCandidates
+            .Where(c => c.IsMinimized)
+            .OrderByDescending(c => c.Area)
+            .FirstOrDefault();
+        if (minimized is not null) return minimized.Handle;
+
+        // 4. Hidden-in-tray main window (e.g. QQNT / WeChat / Electron closed-to-tray: Vis=False, Min=False, large area >= 400x300, non-topmost)
+        var hiddenMain = realCandidates
+            .Where(c => !c.IsVisible && !c.IsTopMost && c.Width >= 400 && c.Height >= 300)
+            .OrderByDescending(c => c.Area)
+            .FirstOrDefault();
+        if (hiddenMain is not null) return hiddenMain.Handle;
+
+        return realCandidates.OrderByDescending(c => c.Area).First().Handle;
+    }
+
     /// <summary>
     /// Native Windows-taskbar click behavior for a pinned app shortcut:
     /// - If the app's window is currently the active foreground window (and not minimized), minimize it.
-    /// - Otherwise, restore and bring its existing window to the foreground.
+    /// - Otherwise, restore/show (even if hidden-in-tray like QQNT!) and bring its main window to the foreground.
     /// - Returns false if no existing window for the target process is open (caller should launch it).
     /// </summary>
     public bool TryActivateOrMinimizeExistingWindow(string targetPath)
@@ -204,13 +261,17 @@ public sealed class RunningProcessTrackerService
         string? procName = ExtractNormalizedProcessName(targetPath);
         if (string.IsNullOrWhiteSpace(procName)) return false;
 
-        var handles = FindWindowsByProcessNameOrFamily(procName);
+        var candidates = FindWindowCandidatesByProcessNameOrFamily(procName, includeHiddenMainWindows: true);
+        if (candidates.Count == 0) return false;
+
+        var visibleOrMinHandles = candidates
+            .Where(c => c.IsVisible || c.IsMinimized)
+            .Select(c => c.Handle)
+            .ToList();
+
         IntPtr fg = Win32Interop.GetForegroundWindow();
         bool fgMin = fg != IntPtr.Zero && Win32Interop.IsIconic(fg);
-        var action = DecideWindowClickAction(handles, fg, fgMin);
-
-        if (action == WindowClickAction.LaunchNew)
-            return false;
+        var action = DecideWindowClickAction(visibleOrMinHandles, fg, fgMin);
 
         if (action == WindowClickAction.Minimize)
         {
@@ -218,25 +279,25 @@ public sealed class RunningProcessTrackerService
             return true;
         }
 
-        // Prefer a non-minimized window first, otherwise restore the first found handle
-        IntPtr target = handles.FirstOrDefault(h => !Win32Interop.IsIconic(h));
-        if (target == IntPtr.Zero) target = handles[0];
-        return ActivateWindowHandle(target);
+        IntPtr best = SelectBestMainWindow(candidates);
+        if (best == IntPtr.Zero) return false;
+        return ActivateWindowHandle(best);
     }
 
     /// <summary>
     /// Attempts to find and bring to foreground an already-running top-level window for the given target executable,
-    /// including multi-process child windows (e.g. steam.exe -> steamwebhelper.exe).
+    /// including multi-process child windows (steamwebhelper) and hidden-in-tray Electron main windows (QQNT / WeChat).
     /// </summary>
     public bool TryActivateExistingWindow(string targetPath)
     {
         string? procName = ExtractNormalizedProcessName(targetPath);
         if (string.IsNullOrWhiteSpace(procName)) return false;
 
-        var handles = FindWindowsByProcessNameOrFamily(procName);
-        if (handles.Count == 0) return false;
+        var candidates = FindWindowCandidatesByProcessNameOrFamily(procName, includeHiddenMainWindows: true);
+        IntPtr best = SelectBestMainWindow(candidates);
+        if (best == IntPtr.Zero) return false;
 
-        return ActivateWindowHandle(handles[0]);
+        return ActivateWindowHandle(best);
     }
 
     /// <summary>
@@ -291,15 +352,16 @@ public sealed class RunningProcessTrackerService
 
     public bool TryActivateByProcessId(int pid, string? fallbackExePath = null)
     {
-        var handles = FindWindowsByProcessId(pid);
-        if (handles.Count > 0 && ActivateWindowHandle(handles[0]))
+        // For multi-process apps like QQNT (10 QQ.exe PIDs), prefer searching all sibling PIDs by executable/process name
+        // so we find the real Browser/Main process window even if 'pid' was a worker process!
+        if (!string.IsNullOrWhiteSpace(fallbackExePath) && TryActivateExistingWindow(fallbackExePath))
             return true;
 
-        if (!string.IsNullOrWhiteSpace(fallbackExePath))
-        {
-            if (TryActivateExistingWindow(fallbackExePath))
-                return true;
-        }
+        var candidates = EnumerateWindowCandidates([(uint)pid], includeHiddenMainWindows: true);
+        IntPtr best = SelectBestMainWindow(candidates);
+        if (best != IntPtr.Zero && ActivateWindowHandle(best))
+            return true;
+
         return false;
     }
 
@@ -318,18 +380,31 @@ public sealed class RunningProcessTrackerService
     }
 
     /// <summary>
-    /// Exits a background tray application cleanly: attempts WM_CLOSE / CloseMainWindow first,
-    /// then terminates tray-resident processes that stay hidden in the tray. Refuses to kill critical OS processes.
+    /// Exits a background tray application cleanly across ALL sibling processes sharing its process name
+    /// (critical for multi-process Electron apps like QQNT, Discord, Steam, Clash Verge):
+    /// attempts WM_CLOSE / CloseMainWindow first, then terminates remaining processes cleanly.
+    /// Refuses to kill critical OS processes.
     /// </summary>
     public async Task<bool> ExitTrayAppAsync(int processId, string? executablePath = null, bool entireProcessTree = false)
     {
         var targetPids = new HashSet<int>();
-        if (processId > 0 && processId != Environment.ProcessId)
-            targetPids.Add(processId);
-
         string? procName = ExtractNormalizedProcessName(executablePath);
-        if (targetPids.Count == 0 && !string.IsNullOrWhiteSpace(procName))
+
+        if (string.IsNullOrWhiteSpace(procName) && processId > 0)
         {
+            try
+            {
+                using var p = Process.GetProcessById(processId);
+                procName = p.ProcessName;
+            }
+            catch { }
+        }
+
+        if (!string.IsNullOrWhiteSpace(procName))
+        {
+            if (IsProtectedSystemProcess(procName))
+                return false;
+
             try
             {
                 foreach (var p in Process.GetProcessesByName(procName))
@@ -340,52 +415,72 @@ public sealed class RunningProcessTrackerService
                     }
                     finally { p.Dispose(); }
                 }
+
+                // Also include webhelper child hosts (e.g. steam -> steamwebhelper)
+                foreach (var p in Process.GetProcessesByName(procName + "webhelper"))
+                {
+                    try
+                    {
+                        if (p.Id != Environment.ProcessId) targetPids.Add(p.Id);
+                    }
+                    finally { p.Dispose(); }
+                }
             }
             catch { }
+        }
+        else if (processId > 0 && processId != Environment.ProcessId)
+        {
+            targetPids.Add(processId);
         }
 
         if (targetPids.Count == 0)
             return false;
 
-        bool anyStopped = false;
+        // 1. Try graceful close first across all target windows
         foreach (int pid in targetPids)
         {
             try
             {
                 using var proc = Process.GetProcessById(pid);
-                if (IsProtectedSystemProcess(proc.ProcessName))
-                    continue;
+                if (IsProtectedSystemProcess(proc.ProcessName)) continue;
 
-                // 1. Try graceful close on all windows belonging to this process
                 var handles = FindWindowsByProcessId(pid);
                 foreach (var h in handles)
                 {
                     Win32Interop.PostMessage(h, Win32Interop.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
                 }
                 try { proc.CloseMainWindow(); } catch { }
+            }
+            catch { }
+        }
 
-                // Wait briefly for graceful exit
-                bool exited = await Task.Run(() =>
-                {
-                    try { return proc.WaitForExit(450); }
-                    catch { return true; }
-                });
+        await Task.Delay(450);
 
-                if (!exited)
+        // 2. Terminate any remaining tray-resident / Electron multi-process workers that stayed alive
+        bool anyStopped = false;
+        foreach (int pid in targetPids)
+        {
+            try
+            {
+                using var proc = Process.GetProcessById(pid);
+                if (IsProtectedSystemProcess(proc.ProcessName)) continue;
+
+                if (!proc.HasExited)
                 {
                     proc.Kill(entireProcessTree);
                     await Task.Run(() =>
                     {
-                        try { proc.WaitForExit(800); } catch { }
+                        try { proc.WaitForExit(600); } catch { }
                     });
                 }
-
                 anyStopped = true;
             }
-            catch
+            catch (ArgumentException)
             {
-                // Process already exited or access denied (elevated process).
+                // Already exited cleanly during graceful WM_CLOSE!
+                anyStopped = true;
             }
+            catch { }
         }
 
         return anyStopped;
@@ -447,6 +542,13 @@ public sealed class RunningProcessTrackerService
             if (string.IsNullOrWhiteSpace(title))
                 return true;
 
+            // Skip tiny helper/overlay windows (e.g. QQNT 32x37 / 46x37 Chrome_WidgetWin_1 helpers)
+            if (!Win32Interop.IsIconic(hWnd) && Win32Interop.GetWindowRect(hWnd, out var wRect))
+            {
+                if (wRect.Width < 120 || wRect.Height < 80)
+                    return true;
+            }
+
             if (!pidMap.TryGetValue(pid, out var pInfo))
                 return true;
 
@@ -501,7 +603,7 @@ public sealed class RunningProcessTrackerService
         }
     }
 
-    private static List<IntPtr> FindWindowsByProcessNameOrFamily(string procName)
+    private static List<WindowCandidateInfo> FindWindowCandidatesByProcessNameOrFamily(string procName, bool includeHiddenMainWindows)
     {
         var pids = new HashSet<uint>();
         try
@@ -512,7 +614,6 @@ public sealed class RunningProcessTrackerService
                 finally { p.Dispose(); }
             }
 
-            // Also check multi-process child hosts (e.g. steam -> steamwebhelper)
             foreach (var p in Process.GetProcessesByName(procName + "webhelper"))
             {
                 try { pids.Add((uint)p.Id); }
@@ -522,8 +623,61 @@ public sealed class RunningProcessTrackerService
         catch { }
 
         if (pids.Count == 0) return [];
-        return EnumerateTopLevelWindows(pids);
+        return EnumerateWindowCandidates(pids, includeHiddenMainWindows);
     }
+
+    private static List<WindowCandidateInfo> EnumerateWindowCandidates(HashSet<uint> targetPids, bool includeHiddenMainWindows)
+    {
+        var result = new List<WindowCandidateInfo>();
+        Win32Interop.EnumWindows((hWnd, _) =>
+        {
+            Win32Interop.GetWindowThreadProcessId(hWnd, out uint pid);
+            if (!targetPids.Contains(pid))
+                return true;
+
+            bool visible = Win32Interop.IsWindowVisible(hWnd);
+            bool iconic = Win32Interop.IsIconic(hWnd);
+            if (!visible && !iconic && !includeHiddenMainWindows)
+                return true;
+
+            long exStyle = Win32Interop.GetWindowLongPtr(hWnd, Win32Interop.GWL_EXSTYLE);
+            if ((exStyle & Win32Interop.WS_EX_TOOLWINDOW) != 0)
+                return true;
+
+            if (!visible && (exStyle & Win32Interop.WS_EX_NOACTIVATE) != 0)
+                return true;
+
+            string title = Win32Interop.GetWindowTitle(hWnd);
+            if (string.IsNullOrWhiteSpace(title))
+                return true;
+
+            if (!Win32Interop.GetWindowRect(hWnd, out var rect))
+                return true;
+
+            // Ignore 0x0 / 1x1 / tiny helper windows (e.g. QQNT 32x37 helpers, GDI+ hooks)
+            if (!iconic && (rect.Width < 200 || rect.Height < 150))
+                return true;
+
+            bool isTopMost = (exStyle & Win32Interop.WS_EX_TOPMOST) != 0;
+            result.Add(new WindowCandidateInfo(
+                hWnd,
+                visible,
+                iconic,
+                isTopMost,
+                iconic ? Math.Max(rect.Width, 640) : rect.Width,
+                iconic ? Math.Max(rect.Height, 480) : rect.Height,
+                title));
+
+            return true;
+        }, IntPtr.Zero);
+
+        return result;
+    }
+
+    private static List<IntPtr> FindWindowsByProcessNameOrFamily(string procName) =>
+        FindWindowCandidatesByProcessNameOrFamily(procName, includeHiddenMainWindows: false)
+            .Select(c => c.Handle)
+            .ToList();
 
     private static List<IntPtr> FindWindowsByProcessId(int pid)
     {

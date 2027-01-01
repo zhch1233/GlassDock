@@ -366,6 +366,17 @@ public sealed class V2FeaturesTests
         Assert.True(RunningProcessTrackerService.IsProtectedSystemProcess("GlassDock"));
         Assert.False(RunningProcessTrackerService.IsProtectedSystemProcess("QQ"));
         Assert.False(RunningProcessTrackerService.IsProtectedSystemProcess("steam.exe"));
+
+        // QQNT multi-window ranking: must pick 1120x784 main window over 32x37 helper, 322x252 weather, 322x436 profile card
+        var qqCandidates = new List<RunningProcessTrackerService.WindowCandidateInfo>
+        {
+            new(new IntPtr(1), IsVisible: false, IsMinimized: false, IsTopMost: true, Width: 32, Height: 37, Title: "QQ"),
+            new(new IntPtr(2), IsVisible: false, IsMinimized: false, IsTopMost: true, Width: 322, Height: 436, Title: "资料卡"),
+            new(new IntPtr(3), IsVisible: false, IsMinimized: false, IsTopMost: true, Width: 322, Height: 252, Title: "天气"),
+            new(new IntPtr(4), IsVisible: false, IsMinimized: false, IsTopMost: false, Width: 1120, Height: 784, Title: "QQ"),
+            new(new IntPtr(5), IsVisible: false, IsMinimized: false, IsTopMost: false, Width: 800, Height: 600, Title: "QQ")
+        };
+        Assert.Equal(new IntPtr(4), RunningProcessTrackerService.SelectBestMainWindow(qqCandidates));
     }
 
     [Fact]
