@@ -149,6 +149,8 @@ public partial class SettingsWindow : Window
             RunningIndicatorsCheck.IsChecked = _draft.ShowRunningIndicators;
             ActivateExistingCheck.IsChecked = _draft.ActivateExistingWindowOnClick;
             Win11AcrylicCheck.IsChecked = _draft.EnableWin11AcrylicBlur;
+            ShowRunningAppsOnDockCheck.IsChecked = _draft.ShowRunningAppsOnDock;
+            HideNativeTaskbarAppsCheck.IsChecked = _draft.HideRunningAppsFromNativeTaskbar;
 
             // Tray Integration & Native Windows Tray Hiding
             var tray = _draft.TrayIntegration;
@@ -605,6 +607,8 @@ public partial class SettingsWindow : Window
         _draft.ShowRunningIndicators = RunningIndicatorsCheck.IsChecked == true;
         _draft.ActivateExistingWindowOnClick = ActivateExistingCheck.IsChecked == true;
         _draft.EnableWin11AcrylicBlur = Win11AcrylicCheck.IsChecked == true;
+        _draft.ShowRunningAppsOnDock = ShowRunningAppsOnDockCheck.IsChecked == true;
+        _draft.HideRunningAppsFromNativeTaskbar = HideNativeTaskbarAppsCheck.IsChecked == true;
 
         // Tray Integration & Native Tray Hide
         _draft.TrayIntegration.ShowTrayWidgetOnDock = ShowTrayWidgetCheck.IsChecked == true;
@@ -948,6 +952,11 @@ public partial class SettingsWindow : Window
             DockAlignmentVal.Text = $"{(int)Math.Round(dock.EdgeAlignmentRatio * 100)}%";
             DockShowFreqCheck.IsChecked = dock.ShowFrequentItems;
             DockShowProfilesCheck.IsChecked = dock.ShowLaunchProfiles;
+            DockShowRunningAppsCheck.IsChecked = dock.ShowRunningApps;
+            DockShowTrayWidgetCheck.IsChecked = dock.ShowSystemTrayWidget;
+            SelectComboByTag(DockTrayPosCombo, dock.CustomTrayWidgetPosition?.ToString() ?? "Global");
+            DockTrayPosCombo.IsEnabled = dock.ShowSystemTrayWidget;
+            CustomDockToggleTrayBtn.Content = dock.ShowSystemTrayWidget ? "🖥 包含系统托盘：开 ✓" : "🖥 包含系统托盘：关";
 
             DockModeSharedRadio.IsChecked = dock.ContentMode == DockContentMode.SharedGlobal;
             DockModeCustomRadio.IsChecked = dock.ContentMode == DockContentMode.Custom;
@@ -974,6 +983,18 @@ public partial class SettingsWindow : Window
 
         dock.ShowFrequentItems = DockShowFreqCheck.IsChecked == true;
         dock.ShowLaunchProfiles = DockShowProfilesCheck.IsChecked == true;
+        dock.ShowRunningApps = DockShowRunningAppsCheck.IsChecked == true;
+        dock.ShowSystemTrayWidget = DockShowTrayWidgetCheck.IsChecked == true;
+        DockTrayPosCombo.IsEnabled = dock.ShowSystemTrayWidget;
+        CustomDockToggleTrayBtn.Content = dock.ShowSystemTrayWidget ? "🖥 包含系统托盘：开 ✓" : "🖥 包含系统托盘：关";
+
+        if (DockTrayPosCombo.SelectedItem is ComboBoxItem tpi)
+        {
+            string tag = tpi.Tag?.ToString() ?? "Global";
+            dock.CustomTrayWidgetPosition = Enum.TryParse<DockTrayWidgetPosition>(tag, out var parsedPos)
+                ? parsedPos
+                : null;
+        }
 
         DockInstancesList.Items.Refresh();
         ApplyDraftLive();
@@ -1062,6 +1083,23 @@ public partial class SettingsWindow : Window
             DockInstancesList.Items.Refresh();
             ApplyDraftLive();
         }
+    }
+
+    private void CustomDockAddSeparator_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedDockInstance is null) return;
+        var sep = DockItem.CreateSeparator();
+        sep.Order = SelectedDockInstance.CustomItems.Count;
+        SelectedDockInstance.CustomItems.Add(sep);
+        RefreshCustomDockItemsGrid();
+        DockInstancesList.Items.Refresh();
+        ApplyDraftLive();
+    }
+
+    private void CustomDockToggleTray_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedDockInstance is null) return;
+        DockShowTrayWidgetCheck.IsChecked = !(DockShowTrayWidgetCheck.IsChecked == true);
     }
 
     private void CustomDockEditItem_Click(object sender, RoutedEventArgs e)
@@ -2186,6 +2224,30 @@ public partial class SettingsWindow : Window
     private void OpenGitHubReleases_Click(object sender, RoutedEventArgs e) => OpenUrl($"{UpdateService.RepoWebUrl}/releases");
 
     // ==================== V2.0.0: TRAY, SPOTLIGHT, AUTOMATION & BACKUP HANDLERS ====================
+    private void HideNativeTaskbarAppsCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingUi || !IsLoaded) return;
+        if (HideNativeTaskbarAppsCheck.IsChecked == true && ShowRunningAppsOnDockCheck.IsChecked != true)
+        {
+            bool prev = _isLoadingUi;
+            _isLoadingUi = true;
+            ShowRunningAppsOnDockCheck.IsChecked = true;
+            _isLoadingUi = prev;
+        }
+        ApplyDraftLive();
+    }
+
+    private void RestoreNativeTaskbarAppsBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _controller.RestoreNativeTaskbarAppsImmediately();
+        bool prev = _isLoadingUi;
+        _isLoadingUi = true;
+        HideNativeTaskbarAppsCheck.IsChecked = false;
+        _draft.HideRunningAppsFromNativeTaskbar = false;
+        _isLoadingUi = prev;
+        SaveStatusText.Text = "✓ 已恢复 Windows 原生任务栏应用图标";
+    }
+
     private void HideNativeTrayCheck_Changed(object sender, RoutedEventArgs e)
     {
         if (_isLoadingUi || !IsLoaded) return;

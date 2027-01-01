@@ -31,8 +31,13 @@ internal static class Win32Interop
 
     public const int SW_HIDE = 0;
     public const int SW_MAXIMIZE = 3;
-    public const int SW_RESTORE = 9;
     public const int SW_SHOW = 5;
+    public const int SW_MINIMIZE = 6;
+    public const int SW_RESTORE = 9;
+
+    public const uint GW_OWNER = 4;
+    public const int WS_EX_APPWINDOW = 0x00040000;
+    public const int DWMWA_CLOAKED = 14;
 
     public const uint WM_CLOSE = 0x0010;
     public const uint WM_IME_CONTROL = 0x0283;
@@ -207,6 +212,16 @@ internal static class Win32Interop
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

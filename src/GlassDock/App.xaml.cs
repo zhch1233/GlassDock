@@ -24,6 +24,7 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += (_, exArgs) =>
         {
             try { _controller?.NativeTrayControl.RestoreNativeTray(); } catch { }
+            try { _controller?.NativeTaskbarApps.RestoreAllTabs(); } catch { }
             if (exArgs.ExceptionObject is Exception ex)
                 LogCrash(ex);
         };
@@ -31,6 +32,7 @@ public partial class App : Application
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
             try { _controller?.NativeTrayControl.RestoreNativeTray(); } catch { }
+            try { _controller?.NativeTaskbarApps.RestoreAllTabs(); } catch { }
         };
 
         _instanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool createdNew);
@@ -63,6 +65,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         try { _controller?.NativeTrayControl.RestoreNativeTray(); } catch { }
+        try { _controller?.NativeTaskbarApps.RestoreAllTabs(); } catch { }
         _controller?.Dispose();
         if (_ownsMutex)
         {

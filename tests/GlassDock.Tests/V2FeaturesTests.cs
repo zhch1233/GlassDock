@@ -299,4 +299,56 @@ public sealed class V2FeaturesTests
         Assert.Equal("512 KB/s", SystemFlyoutBackendService.FormatBytesPerSecond(512 * 1024));
         Assert.Equal("2.5 MB/s", SystemFlyoutBackendService.FormatBytesPerSecond(2.5 * 1024 * 1024));
     }
+
+    [Fact]
+    public void RunningProcessTracker_MatchesSteamAndMultiProcessWebHelperFamily()
+    {
+        var runningOnlyWebHelper = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "steamwebhelper" };
+        var runningMain = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "steam" };
+
+        Assert.True(RunningProcessTrackerService.IsProcessNameRunning("steam", runningMain));
+        Assert.True(RunningProcessTrackerService.IsProcessNameRunning("steam", runningOnlyWebHelper));
+        Assert.False(RunningProcessTrackerService.IsProcessNameRunning("discord", runningOnlyWebHelper));
+
+        var tracker = new RunningProcessTrackerService();
+        var snap = tracker.RefreshSnapshot();
+        Assert.NotEmpty(snap.AllRunningProcessNames);
+        Assert.NotNull(snap.OpenWindows);
+    }
+
+    [Fact]
+    public void MultiDock_PerDockTrayAndRunningAppsOptions_PersistAndDisplayCorrectly()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "GlassDock_V22Test_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var svc = new SettingsService(tempDir);
+            var settings = AppSettings.CreateDefault();
+            settings.ShowRunningAppsOnDock = true;
+            settings.HideRunningAppsFromNativeTaskbar = true;
+            settings.EnableMultiDock = true;
+            settings.Docks[1].IsEnabled = true;
+            settings.Docks[1].ContentMode = DockContentMode.Custom;
+            settings.Docks[1].ShowSystemTrayWidget = true;
+            settings.Docks[1].CustomTrayWidgetPosition = DockTrayWidgetPosition.Start;
+            settings.Docks[1].ShowRunningApps = true;
+
+            Assert.Contains("系统托盘", settings.Docks[1].ContentModeDisplay);
+            Assert.Contains("运行中应用", settings.Docks[1].ContentModeDisplay);
+
+            svc.Save(settings);
+            var loaded = svc.Load();
+
+            Assert.True(loaded.ShowRunningAppsOnDock);
+            Assert.True(loaded.HideRunningAppsFromNativeTaskbar);
+            Assert.True(loaded.Docks[1].ShowSystemTrayWidget);
+            Assert.Equal(DockTrayWidgetPosition.Start, loaded.Docks[1].CustomTrayWidgetPosition);
+            Assert.True(loaded.Docks[1].ShowRunningApps);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
 }

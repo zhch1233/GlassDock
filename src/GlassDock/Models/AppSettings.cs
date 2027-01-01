@@ -77,6 +77,17 @@ public sealed class AppSettings
     public bool ActivateExistingWindowOnClick { get; set; } = true;
     public bool EnableWin11AcrylicBlur { get; set; } = false;
 
+    /// <summary>
+    /// Dynamically shows currently open (unpinned) desktop apps on GlassDock like a native taskbar/macOS dock.
+    /// </summary>
+    public bool ShowRunningAppsOnDock { get; set; } = false;
+
+    /// <summary>
+    /// Removes currently open app window buttons from the Windows native taskbar via ITaskbarList.DeleteTab
+    /// (automatically restored via AddTab on exit, crash, Game Mode, or toggle OFF).
+    /// </summary>
+    public bool HideRunningAppsFromNativeTaskbar { get; set; } = false;
+
     // Native Windows System Tray Hiding & Dock Tray Widget
     public TrayIntegrationSettings TrayIntegration { get; set; } = new();
 
@@ -271,7 +282,9 @@ public sealed class AppSettings
                 EdgeAlignmentRatio = 0.5,
                 ContentMode = DockContentMode.SharedGlobal,
                 ShowFrequentItems = EnableFrequentItems,
-                ShowLaunchProfiles = true
+                ShowLaunchProfiles = true,
+                ShowSystemTrayWidget = TrayIntegration.ShowTrayWidgetOnDock,
+                ShowRunningApps = ShowRunningAppsOnDock
             }
         ];
     }
@@ -457,6 +470,8 @@ public sealed class AppSettings
             ShowRunningIndicators = ShowRunningIndicators,
             ActivateExistingWindowOnClick = ActivateExistingWindowOnClick,
             EnableWin11AcrylicBlur = EnableWin11AcrylicBlur,
+            ShowRunningAppsOnDock = ShowRunningAppsOnDock,
+            HideRunningAppsFromNativeTaskbar = HideRunningAppsFromNativeTaskbar,
             TrayIntegration = TrayIntegration.Clone(),
             EnableAutoGameMode = EnableAutoGameMode,
             AutoGameModeOnExclusiveFullscreen = AutoGameModeOnExclusiveFullscreen,

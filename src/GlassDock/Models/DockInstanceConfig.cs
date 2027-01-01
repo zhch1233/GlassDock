@@ -28,6 +28,22 @@ public sealed class DockInstanceConfig
     public bool ShowLaunchProfiles { get; set; } = true;
 
     /// <summary>
+    /// Whether this dock instance displays the integrated Windows System Tray widget
+    /// (selectable independently per dock in Multi-Dock mode).
+    /// </summary>
+    public bool ShowSystemTrayWidget { get; set; } = false;
+
+    /// <summary>
+    /// Optional per-dock tray widget position override (null = follow global TrayIntegration.Position).
+    /// </summary>
+    public DockTrayWidgetPosition? CustomTrayWidgetPosition { get; set; }
+
+    /// <summary>
+    /// Whether this dock instance dynamically loads currently open (unpinned) desktop apps.
+    /// </summary>
+    public bool ShowRunningApps { get; set; } = false;
+
+    /// <summary>
     /// Custom items used when ContentMode == DockContentMode.Custom.
     /// </summary>
     public List<DockItem> CustomItems { get; set; } = [];
@@ -62,6 +78,9 @@ public sealed class DockInstanceConfig
         ContentMode = ContentMode,
         ShowFrequentItems = ShowFrequentItems,
         ShowLaunchProfiles = ShowLaunchProfiles,
+        ShowSystemTrayWidget = ShowSystemTrayWidget,
+        CustomTrayWidgetPosition = CustomTrayWidgetPosition,
+        ShowRunningApps = ShowRunningApps,
         CustomItems = CustomItems.Select(x => x.Clone()).ToList()
     };
 
@@ -74,7 +93,17 @@ public sealed class DockInstanceConfig
         _ => Position.ToString()
     };
 
-    public string ContentModeDisplay => ContentMode == DockContentMode.SharedGlobal
-        ? "同步全局排序"
-        : $"独立自定义 ({CustomItems.Count} 项)";
+    public string ContentModeDisplay
+    {
+        get
+        {
+            string baseMode = ContentMode == DockContentMode.SharedGlobal
+                ? "同步全局排序"
+                : $"独立自定义 ({CustomItems.Count} 项)";
+            var extras = new List<string>();
+            if (ShowSystemTrayWidget) extras.Add("系统托盘");
+            if (ShowRunningApps) extras.Add("运行中应用");
+            return extras.Count > 0 ? $"{baseMode} + {string.Join(" / ", extras)}" : baseMode;
+        }
+    }
 }

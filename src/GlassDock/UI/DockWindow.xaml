@@ -58,6 +58,21 @@
                                     VerticalAlignment="Center"
                                     HorizontalAlignment="Center"/>
 
+                        <!-- Divider before Dynamic Running Apps (Taskbar Takeover Strip) -->
+                        <Border x:Name="RunningAppsDivider"
+                                Width="1"
+                                Height="28"
+                                Margin="8,4"
+                                CornerRadius="1"
+                                Visibility="Collapsed"/>
+
+                        <!-- Dynamic Running Open Desktop Apps -->
+                        <StackPanel x:Name="RunningAppsPanel"
+                                    Orientation="Horizontal"
+                                    VerticalAlignment="Center"
+                                    HorizontalAlignment="Center"
+                                    Visibility="Collapsed"/>
+
                         <!-- Divider before Frequent Items -->
                         <Border x:Name="FrequentDivider"
                                 Width="1"

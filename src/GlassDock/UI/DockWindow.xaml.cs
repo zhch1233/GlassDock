@@ -26,10 +26,12 @@ public partial class DockWindow : Window
     private DockThemeDefinition _activeTheme = DockThemeDefinition.CreateBuiltInPresets()[0];
     private List<FrequentItem> _frequentItems = [];
     private HashSet<string> _runningProcesses = new(StringComparer.OrdinalIgnoreCase);
+    private IReadOnlyList<RunningAppWindowInfo> _openWindows = Array.Empty<RunningAppWindowInfo>();
+    private string _lastRunningAppsSignature = string.Empty;
     private SystemTraySnapshot? _lastTraySnapshot;
 
     // Live references for flicker-free updates
-    private readonly List<(string? ProcessName, Ellipse Dot)> _runningDotBindings = [];
+    private readonly List<(string? ProcessName, Rectangle Indicator)> _runningDotBindings = [];
     private readonly List<(Border Tile, ScaleTransform Scale)> _pinnedTiles = [];
     private StackPanel? _trayAppsMiniPanel;
     private TextBlock? _trayImeText;
@@ -78,6 +80,11 @@ public partial class DockWindow : Window
 
     public event Action<DockItem, bool>? ItemLaunchRequested; // (item, forceNewInstance)
     public event Action<DockItem>? ItemCloseWindowRequested;
+    public event Action<RunningAppWindowInfo>? RunningWindowClicked;
+    public event Action<RunningAppWindowInfo>? RunningWindowMinimizeRequested;
+    public event Action<RunningAppWindowInfo>? RunningWindowCloseRequested;
+    public event Action<RunningAppWindowInfo>? RunningWindowPinRequested;
+    public event Action? RestoreNativeTaskbarAppsRequested;
     public event Action<string, DockItem>? ItemRemoveRequested;
     public event Action<string, string, string>? ItemReorderedRequested; // (dockId, sourceItemId, targetItemId)
     public event Action<string>? OpenFolderRequested;
@@ -158,20 +165,213 @@ public partial class DockWindow : Window
     }
 
     /// <summary>
-    /// Smoothly updates running-app indicator dots without rebuilding dock UI elements.
+    /// Smoothly updates running-app blue indicator pills (including multi-process / tray apps like Steam)
+    /// and updates the dynamic Running Apps Strip when enabled on this dock.
     /// </summary>
-    public void UpdateRunningProcesses(HashSet<string> runningProcessNames)
+    public void UpdateRunningAppsSnapshot(RunningAppsSnapshot snapshot)
     {
-        _runningProcesses = runningProcessNames;
+        _runningProcesses = snapshot.AllRunningProcessNames;
+        _openWindows = snapshot.OpenWindows;
         bool showDots = _settings.ShowRunningIndicators;
 
         foreach (var (procName, dot) in _runningDotBindings)
         {
             bool isRunning = showDots &&
-                             !string.IsNullOrWhiteSpace(procName) &&
-                             _runningProcesses.Contains(procName);
+                             RunningProcessTrackerService.IsProcessNameRunning(procName, _runningProcesses);
             dot.Visibility = isRunning ? Visibility.Visible : Visibility.Collapsed;
         }
+
+        RefreshRunningAppsStripIfChanged();
+    }
+
+    public void UpdateRunningProcesses(HashSet<string> runningProcessNames)
+    {
+        UpdateRunningAppsSnapshot(new RunningAppsSnapshot(runningProcessNames, _openWindows));
+    }
+
+    private void RefreshRunningAppsStripIfChanged()
+    {
+        bool showStrip = _settings.EnableMultiDock
+            ? _dockConfig.ShowRunningApps
+            : _settings.ShowRunningAppsOnDock;
+
+        if (!showStrip)
+        {
+            if (RunningAppsPanel.Visibility != Visibility.Collapsed)
+            {
+                RunningAppsPanel.Children.Clear();
+                RunningAppsPanel.Visibility = Visibility.Collapsed;
+                RunningAppsDivider.Visibility = Visibility.Collapsed;
+                _lastRunningAppsSignature = string.Empty;
+                RepositionToActiveEdge();
+            }
+            return;
+        }
+
+        // Collect process names already represented by pinned tiles on this dock so we avoid duplicate icons
+        var pinnedProcNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in _settings.ResolveItemsForDock(_dockConfig))
+        {
+            string? pn = RunningProcessTrackerService.ExtractNormalizedProcessName(p.TargetPath);
+            if (!string.IsNullOrWhiteSpace(pn))
+            {
+                pinnedProcNames.Add(pn);
+                pinnedProcNames.Add(pn + "webhelper");
+            }
+        }
+
+        // Deduplicate multiple windows of the same app (except File Explorer folders which show distinctly)
+        var displayWindows = new List<RunningAppWindowInfo>();
+        var seenApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var w in _openWindows)
+        {
+            if (pinnedProcNames.Contains(w.ProcessName))
+                continue;
+
+            string dedupeKey = w.ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase)
+                ? $"explorer:{w.Handle.ToInt64()}"
+                : w.ProcessName;
+
+            if (seenApps.Add(dedupeKey))
+                displayWindows.Add(w);
+        }
+
+        string sig = string.Join("|", displayWindows.Select(w => $"{w.Handle.ToInt64()}:{(w.IsForeground ? 1 : 0)}:{(w.IsMinimized ? 1 : 0)}"));
+        if (sig == _lastRunningAppsSignature)
+            return;
+
+        _lastRunningAppsSignature = sig;
+        RunningAppsPanel.Children.Clear();
+
+        if (displayWindows.Count == 0)
+        {
+            RunningAppsPanel.Visibility = Visibility.Collapsed;
+            RunningAppsDivider.Visibility = Visibility.Collapsed;
+            RepositionToActiveEdge();
+            return;
+        }
+
+        var el = _activeTheme.Elements;
+        Color textCol = ParseColorOrDefault(el.TextColor, Color.FromRgb(240, 244, 252));
+        Brush textBrush = new SolidColorBrush(textCol);
+        Color hoverCol = ParseColorOrDefault(el.HoverBackground, Colors.White);
+        byte hoverAlpha = (byte)Math.Clamp((int)Math.Round(el.HoverOpacity * 255), 10, 180);
+        Brush hoverBg = new SolidColorBrush(Color.FromArgb(hoverAlpha, hoverCol.R, hoverCol.G, hoverCol.B));
+
+        foreach (var win in displayWindows)
+        {
+            RunningAppsPanel.Children.Add(CreateRunningAppTile(win, _settings.IconSize * 0.92, textBrush, hoverBg));
+        }
+
+        RunningAppsDivider.Visibility = Visibility.Visible;
+        RunningAppsPanel.Visibility = Visibility.Visible;
+        UpdateLayout();
+        RepositionToActiveEdge();
+    }
+
+    private UIElement CreateRunningAppTile(RunningAppWindowInfo win, double iconSize, Brush textBrush, Brush hoverBg)
+    {
+        var iconKind = win.ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase)
+            ? DockItemKind.Folder
+            : DockItemKind.Application;
+        var iconSource = _iconService.GetIcon(win.ExecutablePath, iconKind);
+
+        var img = new Image
+        {
+            Source = iconSource,
+            Width = iconSize,
+            Height = iconSize,
+            Stretch = Stretch.Uniform,
+            Opacity = win.IsMinimized ? 0.72 : 1.0
+        };
+        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+
+        var stack = new StackPanel
+        {
+            Orientation = Orientation.Vertical,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        stack.Children.Add(img);
+
+        if (_settings.ShowLabels)
+        {
+            stack.Children.Add(new TextBlock
+            {
+                Text = Truncate(win.DisplayName, 9),
+                Foreground = textBrush,
+                FontSize = 10,
+                Margin = new Thickness(0, 2, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+        }
+
+        var indicator = new Rectangle
+        {
+            Width = win.IsForeground ? 14 : 7,
+            Height = 3.5,
+            RadiusX = 1.75,
+            RadiusY = 1.75,
+            Fill = new SolidColorBrush(win.IsForeground ? Color.FromRgb(94, 188, 255) : Color.FromRgb(140, 198, 255)),
+            Margin = new Thickness(0, 3, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        stack.Children.Add(indicator);
+
+        var scale = new ScaleTransform(1.0, 1.0);
+        var tile = new Border
+        {
+            Child = stack,
+            Background = win.IsForeground ? new SolidColorBrush(Color.FromArgb(34, 77, 163, 255)) : Brushes.Transparent,
+            CornerRadius = new CornerRadius(_activeTheme.Elements.IconTileCornerRadius),
+            Padding = new Thickness(6),
+            Margin = new Thickness(2),
+            Cursor = Cursors.Hand,
+            RenderTransformOrigin = new Point(0.5, 0.5),
+            RenderTransform = scale,
+            ToolTip = CreateRichToolTip(win.DisplayName, win.IsForeground ? "运行中 · 当前活动窗口" : (win.IsMinimized ? "运行中 · 已最小化" : "运行中"), win.WindowTitle)
+        };
+        ConfigureToolTipTiming(tile);
+        AttachHoverAnimation(tile, scale, hoverBg);
+
+        var captured = win;
+        tile.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            RunningWindowClicked?.Invoke(captured);
+        };
+
+        var menu = new ContextMenu();
+        menu.Opened += (_, _) => _isContextMenuOpen = true;
+        menu.Closed += (_, _) =>
+        {
+            _isContextMenuOpen = false;
+            ScheduleAutoHideIfNeeded();
+        };
+
+        var focusMi = new MenuItem { Header = $"切换到 {win.DisplayName}" };
+        focusMi.Click += (_, _) => RunningWindowClicked?.Invoke(captured);
+        menu.Items.Add(focusMi);
+
+        var minMi = new MenuItem { Header = "最小化窗口" };
+        minMi.Click += (_, _) => RunningWindowMinimizeRequested?.Invoke(captured);
+        menu.Items.Add(minMi);
+
+        if (!string.IsNullOrWhiteSpace(win.ExecutablePath) && !win.ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase))
+        {
+            var pinMi = new MenuItem { Header = "固定到工具栏" };
+            pinMi.Click += (_, _) => RunningWindowPinRequested?.Invoke(captured);
+            menu.Items.Add(pinMi);
+        }
+
+        menu.Items.Add(new Separator());
+
+        var closeMi = new MenuItem { Header = "关闭窗口" };
+        closeMi.Click += (_, _) => RunningWindowCloseRequested?.Invoke(captured);
+        menu.Items.Add(closeMi);
+
+        tile.ContextMenu = menu;
+        return tile;
     }
 
     /// <summary>
@@ -487,6 +687,7 @@ public partial class DockWindow : Window
         GlassCapsule.BorderBrush = borderBrush;
         InnerHighlightBorder.BorderBrush = innerHighlight;
         InnerHighlightBorder.Visibility = innerAlpha > 0 ? Visibility.Visible : Visibility.Collapsed;
+        RunningAppsDivider.Background = dividerBrush;
         FrequentDivider.Background = dividerBrush;
         ProfilesDivider.Background = dividerBrush;
         ControlsDivider.Background = dividerBrush;
@@ -523,11 +724,13 @@ public partial class DockWindow : Window
 
         MainDockPanel.Orientation = orientation;
         PinnedItemsPanel.Orientation = orientation;
+        RunningAppsPanel.Orientation = orientation;
         FrequentItemsPanel.Orientation = orientation;
         ProfilesPanel.Orientation = orientation;
         ControlsPanel.Orientation = orientation;
         TrayWidgetPanel.Orientation = orientation;
 
+        StyleDivider(RunningAppsDivider, isVertical);
         StyleDivider(FrequentDivider, isVertical);
         StyleDivider(ProfilesDivider, isVertical);
         StyleDivider(ControlsDivider, isVertical);
@@ -553,12 +756,14 @@ public partial class DockWindow : Window
     private void RebuildContents()
     {
         PinnedItemsPanel.Children.Clear();
+        RunningAppsPanel.Children.Clear();
         FrequentItemsPanel.Children.Clear();
         ProfilesPanel.Children.Clear();
         ControlsPanel.Children.Clear();
         TrayWidgetPanel.Children.Clear();
         _runningDotBindings.Clear();
         _pinnedTiles.Clear();
+        _lastRunningAppsSignature = string.Empty;
 
         _trayAppsMiniPanel = null;
         _trayImeText = null;
@@ -688,14 +893,20 @@ public partial class DockWindow : Window
             hoverBg: hoverBg,
             onClick: () => OpenSettingsRequested?.Invoke()));
 
-        // 5. Integrated System Tray Widget (Position configurable: Start / AfterPinned / End)
+        // 5. Integrated System Tray Widget (per-dock toggle in Multi-Dock, global toggle in Single-Dock)
         BuildSystemTrayWidget(textBrush, hoverBg, isVertical);
+
+        // 6. Populate dynamic Running Apps Strip if enabled on this dock
+        RefreshRunningAppsStripIfChanged();
     }
 
     private void BuildSystemTrayWidget(Brush textBrush, Brush hoverBg, bool isVertical)
     {
         var cfg = _settings.TrayIntegration;
-        bool showTray = cfg.ShowTrayWidgetOnDock;
+        bool showTray = _settings.EnableMultiDock
+            ? _dockConfig.ShowSystemTrayWidget
+            : cfg.ShowTrayWidgetOnDock;
+        DockTrayWidgetPosition effectivePos = _dockConfig.CustomTrayWidgetPosition ?? cfg.Position;
 
         // Re-order TrayWidgetPanel & TrayWidgetDivider inside MainDockPanel according to user preference
         MainDockPanel.Children.Remove(TrayWidgetPanel);
@@ -713,7 +924,7 @@ public partial class DockWindow : Window
         TrayWidgetDivider.Visibility = Visibility.Visible;
         TrayWidgetPanel.Visibility = Visibility.Visible;
 
-        switch (cfg.Position)
+        switch (effectivePos)
         {
             case DockTrayWidgetPosition.Start:
                 MainDockPanel.Children.Insert(0, TrayWidgetPanel);
@@ -1094,19 +1305,27 @@ public partial class DockWindow : Window
             });
         }
 
-        // Running App Indicator Dot (macOS-style glowing dot beneath running apps)
+        // Running App Indicator Pill (glowing cyan-blue pill beneath running apps, including Steam & tray apps)
         string? procName = RunningProcessTrackerService.ExtractNormalizedProcessName(item.TargetPath);
         bool isRunningNow = _settings.ShowRunningIndicators &&
-                            !string.IsNullOrWhiteSpace(procName) &&
-                            _runningProcesses.Contains(procName);
-        var runningDot = new Ellipse
+                            RunningProcessTrackerService.IsProcessNameRunning(procName, _runningProcesses);
+        var runningDot = new Rectangle
         {
-            Width = 5,
-            Height = 5,
-            Fill = new SolidColorBrush(Color.FromRgb(102, 186, 255)),
+            Width = 9,
+            Height = 3.5,
+            RadiusX = 1.75,
+            RadiusY = 1.75,
+            Fill = new SolidColorBrush(Color.FromRgb(88, 184, 255)),
             Margin = new Thickness(0, 3, 0, 0),
             HorizontalAlignment = HorizontalAlignment.Center,
-            Visibility = isRunningNow ? Visibility.Visible : Visibility.Collapsed
+            Visibility = isRunningNow ? Visibility.Visible : Visibility.Collapsed,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect
+            {
+                Color = Color.FromRgb(77, 163, 255),
+                BlurRadius = 6,
+                ShadowDepth = 0,
+                Opacity = 0.85
+            }
         };
         stack.Children.Add(runningDot);
         _runningDotBindings.Add((procName, runningDot));
@@ -1555,12 +1774,21 @@ public partial class DockWindow : Window
         }
         menu.Items.Add(themeSub);
 
-        if (_settings.TrayIntegration.HideNativeWindowsTray)
+        if (_settings.TrayIntegration.HideNativeWindowsTray || _settings.HideRunningAppsFromNativeTaskbar)
         {
             menu.Items.Add(new Separator());
-            var restoreTrayMi = new MenuItem { Header = "↺ 立即恢复 Windows 原生托盘" };
-            restoreTrayMi.Click += (_, _) => RestoreNativeTrayRequested?.Invoke();
-            menu.Items.Add(restoreTrayMi);
+            if (_settings.TrayIntegration.HideNativeWindowsTray)
+            {
+                var restoreTrayMi = new MenuItem { Header = "↺ 立即恢复 Windows 原生托盘" };
+                restoreTrayMi.Click += (_, _) => RestoreNativeTrayRequested?.Invoke();
+                menu.Items.Add(restoreTrayMi);
+            }
+            if (_settings.HideRunningAppsFromNativeTaskbar)
+            {
+                var restoreTbMi = new MenuItem { Header = "↺ 立即恢复原生任务栏应用图标" };
+                restoreTbMi.Click += (_, _) => RestoreNativeTaskbarAppsRequested?.Invoke();
+                menu.Items.Add(restoreTbMi);
+            }
         }
 
         menu.Items.Add(new Separator());

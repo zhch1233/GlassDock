@@ -36,7 +36,7 @@ public sealed class DockController : IDisposable
     private SystemFlyoutWindow? _systemFlyoutWindow;
     private List<FrequentItem> _cachedFrequentItems = [];
     private List<InstalledAppInfo> _cachedInstalledApps = [];
-    private HashSet<string> _cachedRunningProcesses = new(StringComparer.OrdinalIgnoreCase);
+    private RunningAppsSnapshot _cachedRunningSnapshot = new(new HashSet<string>(StringComparer.OrdinalIgnoreCase), Array.Empty<RunningAppWindowInfo>());
     private bool _activeSummonPersisting;
     private bool _autoEnteredGameMode;
     private string? _lastContextProcessName;
@@ -55,6 +55,7 @@ public sealed class DockController : IDisposable
     public FrequentItemsService FrequentItemsService { get; }
     public ItemLauncherService LauncherService { get; }
     public NativeTrayControlService NativeTrayControl { get; }
+    public NativeTaskbarAppsService NativeTaskbarApps { get; }
     public SystemTrayStatusService SystemTrayStatus { get; }
     public SystemFlyoutBackendService SystemFlyoutBackend { get; }
     public RunningProcessTrackerService RunningProcessTracker { get; }
@@ -80,6 +81,7 @@ public sealed class DockController : IDisposable
         InstalledAppsService = new InstalledAppsScannerService();
         FrequentItemsService = new FrequentItemsService(SettingsService.SettingsDirectory);
         NativeTrayControl = new NativeTrayControlService();
+        NativeTaskbarApps = new NativeTaskbarAppsService();
         SystemTrayStatus = new SystemTrayStatusService();
         SystemFlyoutBackend = new SystemFlyoutBackendService(SystemTrayStatus);
         RunningProcessTracker = new RunningProcessTrackerService();
@@ -211,6 +213,7 @@ public sealed class DockController : IDisposable
     public async Task InitializeAsync(bool startedViaAutostart = false, bool skipFirstRunPrompt = false)
     {
         await RefreshFrequentItemsAsync();
+        _cachedRunningSnapshot = RunningProcessTracker.RefreshSnapshot();
         RebuildAndConfigureAllDocks();
         ApplyRuntimeServices();
         RefreshTrayTelemetryOnce();
@@ -257,6 +260,17 @@ public sealed class DockController : IDisposable
         if (CurrentSettings.TrayIntegration.HideNativeWindowsTray)
         {
             CurrentSettings.TrayIntegration.HideNativeWindowsTray = false;
+            SettingsService.Save(CurrentSettings);
+            _settingsWindow?.SyncExternalSettings(CurrentSettings);
+        }
+    }
+
+    public void RestoreNativeTaskbarAppsImmediately()
+    {
+        NativeTaskbarApps.RestoreAllTabs();
+        if (CurrentSettings.HideRunningAppsFromNativeTaskbar)
+        {
+            CurrentSettings.HideRunningAppsFromNativeTaskbar = false;
             SettingsService.Save(CurrentSettings);
             _settingsWindow?.SyncExternalSettings(CurrentSettings);
         }
@@ -744,7 +758,7 @@ public sealed class DockController : IDisposable
                 if (effective.TryGetValue(id, out var cfg))
                 {
                     win.Configure(CurrentSettings, cfg, _cachedFrequentItems, resolvedTheme);
-                    win.UpdateRunningProcesses(_cachedRunningProcesses);
+                    win.UpdateRunningAppsSnapshot(_cachedRunningSnapshot);
                 }
             }
         });
@@ -777,11 +791,20 @@ public sealed class DockController : IDisposable
         _edgeHoverService.ApplySettings(CurrentSettings);
         _trayService.RefreshMenu(CurrentSettings);
 
-        // Native Windows Tray visibility synchronization (always restored in Game Mode!)
+        // Native Windows Tray & Taskbar Apps visibility synchronization (always restored in Game Mode!)
         bool shouldHideNativeTray =
             CurrentSettings.Mode == AppMode.Work &&
             CurrentSettings.TrayIntegration.HideNativeWindowsTray;
         NativeTrayControl.SetNativeTrayHidden(shouldHideNativeTray);
+
+        bool shouldHideNativeTaskbarApps =
+            CurrentSettings.Mode == AppMode.Work &&
+            CurrentSettings.HideRunningAppsFromNativeTaskbar;
+        NativeTaskbarApps.SyncHiddenTabs(shouldHideNativeTaskbarApps, _cachedRunningSnapshot.OpenWindows);
+
+        bool anyDockNeedsTray = CurrentSettings.EnableMultiDock
+            ? CurrentSettings.Docks.Any(d => d.IsEnabled && d.ShowSystemTrayWidget)
+            : CurrentSettings.TrayIntegration.ShowTrayWidgetOnDock;
 
         if (CurrentSettings.Mode == AppMode.Game)
         {
@@ -799,15 +822,21 @@ public sealed class DockController : IDisposable
             else if (!CurrentSettings.EnableFrequentItems && _frequentRefreshTimer.IsEnabled)
                 _frequentRefreshTimer.Stop();
 
-            if (CurrentSettings.TrayIntegration.ShowTrayWidgetOnDock && !_trayTelemetryTimer.IsEnabled)
+            if (anyDockNeedsTray && !_trayTelemetryTimer.IsEnabled)
                 _trayTelemetryTimer.Start();
-            else if (!CurrentSettings.TrayIntegration.ShowTrayWidgetOnDock && _trayTelemetryTimer.IsEnabled)
+            else if (!anyDockNeedsTray && _trayTelemetryTimer.IsEnabled)
                 _trayTelemetryTimer.Stop();
         }
 
-        // Automation timer runs whenever running indicators, Auto Game Mode, or Context Auto-Preset are enabled
+        // Automation timer runs whenever running indicators, running apps strip, native taskbar hiding, Auto Game Mode, or Context Auto-Preset are enabled
+        bool anyDockNeedsRunningApps = CurrentSettings.EnableMultiDock
+            ? CurrentSettings.Docks.Any(d => d.IsEnabled && d.ShowRunningApps)
+            : CurrentSettings.ShowRunningAppsOnDock;
+
         bool needAutomation =
             CurrentSettings.ShowRunningIndicators ||
+            anyDockNeedsRunningApps ||
+            CurrentSettings.HideRunningAppsFromNativeTaskbar ||
             CurrentSettings.EnableAutoGameMode ||
             CurrentSettings.EnableContextAutoPreset;
         if (needAutomation && !_automationTimer.IsEnabled)
@@ -830,7 +859,10 @@ public sealed class DockController : IDisposable
 
     private void RefreshTrayTelemetryOnce()
     {
-        if (!CurrentSettings.TrayIntegration.ShowTrayWidgetOnDock)
+        bool anyDockNeedsTray = CurrentSettings.EnableMultiDock
+            ? CurrentSettings.Docks.Any(d => d.IsEnabled && d.ShowSystemTrayWidget)
+            : CurrentSettings.TrayIntegration.ShowTrayWidgetOnDock;
+        if (!anyDockNeedsTray)
             return;
 
         var snap = SystemTrayStatus.CaptureSnapshot(
@@ -847,15 +879,25 @@ public sealed class DockController : IDisposable
     {
         if (_disposed) return;
 
-        // 1. Refresh running desktop processes (for running dots & Auto Game Mode)
-        if (CurrentSettings.ShowRunningIndicators || CurrentSettings.EnableAutoGameMode)
+        bool anyDockNeedsRunningApps = CurrentSettings.EnableMultiDock
+            ? CurrentSettings.Docks.Any(d => d.IsEnabled && d.ShowRunningApps)
+            : CurrentSettings.ShowRunningAppsOnDock;
+
+        // 1. Refresh running desktop processes & taskbar-eligible open windows
+        if (CurrentSettings.ShowRunningIndicators || anyDockNeedsRunningApps ||
+            CurrentSettings.HideRunningAppsFromNativeTaskbar || CurrentSettings.EnableAutoGameMode)
         {
-            _cachedRunningProcesses = RunningProcessTracker.RefreshRunningProcesses();
-            if (CurrentSettings.Mode == AppMode.Work && CurrentSettings.ShowRunningIndicators)
+            _cachedRunningSnapshot = RunningProcessTracker.RefreshSnapshot();
+            if (CurrentSettings.Mode == AppMode.Work)
             {
                 foreach (var win in _dockWindows.Values)
                 {
-                    win.UpdateRunningProcesses(_cachedRunningProcesses);
+                    win.UpdateRunningAppsSnapshot(_cachedRunningSnapshot);
+                }
+
+                if (CurrentSettings.HideRunningAppsFromNativeTaskbar)
+                {
+                    NativeTaskbarApps.SyncHiddenTabs(true, _cachedRunningSnapshot.OpenWindows);
                 }
             }
         }
@@ -871,7 +913,7 @@ public sealed class DockController : IDisposable
             bool shouldBeGame = AutoModeAndContextEvaluator.ShouldAutoEnterGameMode(
                 CurrentSettings,
                 fgProc,
-                _cachedRunningProcesses,
+                _cachedRunningSnapshot.AllRunningProcessNames,
                 isExclusiveFs);
 
             if (shouldBeGame && CurrentSettings.Mode == AppMode.Work)
@@ -944,7 +986,7 @@ public sealed class DockController : IDisposable
             }
             win.ResetToConfiguredPlacement();
             win.Configure(CurrentSettings, cfg, _cachedFrequentItems, resolvedTheme);
-            win.UpdateRunningProcesses(_cachedRunningProcesses);
+            win.UpdateRunningAppsSnapshot(_cachedRunningSnapshot);
         }
     }
 
@@ -958,8 +1000,40 @@ public sealed class DockController : IDisposable
             int closed = RunningProcessTracker.CloseRunningWindows(item.TargetPath);
             if (closed > 0)
             {
-                _cachedRunningProcesses = RunningProcessTracker.RefreshRunningProcesses();
-                foreach (var d in _dockWindows.Values) d.UpdateRunningProcesses(_cachedRunningProcesses);
+                _cachedRunningSnapshot = RunningProcessTracker.RefreshSnapshot();
+                foreach (var d in _dockWindows.Values) d.UpdateRunningAppsSnapshot(_cachedRunningSnapshot);
+            }
+        };
+        win.RunningWindowClicked += w =>
+        {
+            RunningProcessTracker.ToggleActivateOrMinimizeWindow(w.Handle);
+            _cachedRunningSnapshot = RunningProcessTracker.RefreshSnapshot();
+            foreach (var d in _dockWindows.Values) d.UpdateRunningAppsSnapshot(_cachedRunningSnapshot);
+        };
+        win.RunningWindowMinimizeRequested += w =>
+        {
+            RunningProcessTracker.MinimizeWindowHandle(w.Handle);
+            _cachedRunningSnapshot = RunningProcessTracker.RefreshSnapshot();
+            foreach (var d in _dockWindows.Values) d.UpdateRunningAppsSnapshot(_cachedRunningSnapshot);
+        };
+        win.RunningWindowCloseRequested += w =>
+        {
+            RunningProcessTracker.CloseWindowHandle(w.Handle);
+        };
+        win.RunningWindowPinRequested += w =>
+        {
+            if (!string.IsNullOrWhiteSpace(w.ExecutablePath) &&
+                !CurrentSettings.PinnedItems.Any(p => p.TargetPath.Equals(w.ExecutablePath, StringComparison.OrdinalIgnoreCase)))
+            {
+                CurrentSettings.PinnedItems.Add(new DockItem
+                {
+                    Name = w.DisplayName,
+                    TargetPath = w.ExecutablePath,
+                    Kind = DockItemKind.Application,
+                    Order = CurrentSettings.PinnedItems.Count
+                });
+                ApplyUpdatedSettings(CurrentSettings, persist: true);
+                _settingsWindow?.SyncExternalSettings(CurrentSettings);
             }
         };
 
@@ -1026,6 +1100,7 @@ public sealed class DockController : IDisposable
             RefreshTrayTelemetryOnce();
         };
         win.RestoreNativeTrayRequested += RestoreNativeTrayImmediately;
+        win.RestoreNativeTaskbarAppsRequested += RestoreNativeTaskbarAppsImmediately;
 
         return win;
     }
@@ -1342,6 +1417,7 @@ public sealed class DockController : IDisposable
         _trayTelemetryTimer.Stop();
         _automationTimer.Stop();
         NativeTrayControl.Dispose();
+        NativeTaskbarApps.Dispose();
         TriggerService.Dispose();
         _edgeHoverService.Dispose();
         _trayService.Dispose();
