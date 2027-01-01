@@ -286,8 +286,10 @@ public sealed class V2FeaturesTests
         var svc = new SystemTrayStatusService();
         var snap = svc.CaptureSnapshot(includeTrayApps: true, includeSystemStats: true);
 
-        Assert.Matches(@"^\d{1,2}:\d{2}$", snap.TimeText);
-        Assert.Matches(@"^\d{4}/\d{1,2}/\d{1,2}$", snap.DateText);
+        // Respects host OS locale ShortTimePattern / ShortDatePattern (e.g. "1:36" on zh-CN or "5:48 PM" on en-US)
+        Assert.Matches(@"\d{1,2}:\d{2}", snap.TimeText);
+        Assert.Matches(@"\d", snap.DateText);
+        Assert.False(string.IsNullOrWhiteSpace(snap.DateText));
         Assert.InRange(snap.VolumePercent, 0, 100);
         Assert.InRange(snap.RamPercent, 0, 100);
         Assert.False(string.IsNullOrWhiteSpace(snap.ImeLabel));
