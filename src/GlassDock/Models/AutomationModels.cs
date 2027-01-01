@@ -23,6 +23,13 @@ public sealed class TrayIntegrationSettings
     public DockTrayWidgetPosition Position { get; set; } = DockTrayWidgetPosition.End;
 
     public bool ShowOverflowAppsButton { get; set; } = true;
+
+    /// <summary>
+    /// Whether to display inline mini tray app icons directly beside the '^' overflow button.
+    /// Defaults to false to keep the dock clean; user can toggle on anytime.
+    /// </summary>
+    public bool ShowInlineTrayAppIcons { get; set; } = false;
+
     public bool ShowImeIndicator { get; set; } = true;
     public bool ShowNetworkIcon { get; set; } = true;
     public bool ShowVolumeControl { get; set; } = true;
@@ -36,6 +43,7 @@ public sealed class TrayIntegrationSettings
         ShowTrayWidgetOnDock = ShowTrayWidgetOnDock,
         Position = Position,
         ShowOverflowAppsButton = ShowOverflowAppsButton,
+        ShowInlineTrayAppIcons = ShowInlineTrayAppIcons,
         ShowImeIndicator = ShowImeIndicator,
         ShowNetworkIcon = ShowNetworkIcon,
         ShowVolumeControl = ShowVolumeControl,

@@ -943,7 +943,7 @@ public partial class DockWindow : Window
                 break;
         }
 
-        // 5a. Overflow '^' button + up to 3 active background tray apps
+        // 5a. Overflow '^' button + optional inline mini icons for active background tray apps
         if (cfg.ShowOverflowAppsButton)
         {
             var chevronBtn = CreateTrayMiniButton("^", "查看隐藏与运行中的后台托盘应用", textBrush, hoverBg, null);
@@ -955,13 +955,16 @@ public partial class DockWindow : Window
             };
             TrayWidgetPanel.Children.Add(chevronBtn);
 
-            _trayAppsMiniPanel = new StackPanel
+            if (cfg.ShowInlineTrayAppIcons)
             {
-                Orientation = isVertical ? Orientation.Vertical : Orientation.Horizontal,
-                VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Center
-            };
-            TrayWidgetPanel.Children.Add(_trayAppsMiniPanel);
+                _trayAppsMiniPanel = new StackPanel
+                {
+                    Orientation = isVertical ? Orientation.Vertical : Orientation.Horizontal,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                };
+                TrayWidgetPanel.Children.Add(_trayAppsMiniPanel);
+            }
         }
 
         // 5b. IME indicator ('中' / '英')

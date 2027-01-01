@@ -484,7 +484,8 @@
                             </Grid>
 
                             <WrapPanel Orientation="Horizontal" Margin="0,2,0,0">
-                                <CheckBox x:Name="TrayShowAppsCheck" Content="^ 后台托盘应用" Margin="0,0,16,6" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
+                                <CheckBox x:Name="TrayShowAppsCheck" Content="^ 托盘应用抽屉按钮" Margin="0,0,16,6" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
+                                <CheckBox x:Name="TrayShowInlineAppsCheck" Content="在 ^ 旁直接平铺显示托盘应用图标" Margin="0,0,16,6" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
                                 <CheckBox x:Name="TrayShowImeCheck" Content="中/英 输入法" Margin="0,0,16,6" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
                                 <CheckBox x:Name="TrayShowNetworkCheck" Content="📶 网络状态" Margin="0,0,16,6" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
                                 <CheckBox x:Name="TrayShowVolumeCheck" Content="🔊 音量 (支持滚轮调音)" Margin="0,0,16,6" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>

@@ -215,6 +215,7 @@ public sealed class V2FeaturesTests
             original.EnableWin11AcrylicBlur = true;
             original.TrayIntegration.HideNativeWindowsTray = true;
             original.TrayIntegration.ShowTrayWidgetOnDock = true;
+            original.TrayIntegration.ShowInlineTrayAppIcons = true;
             original.TrayIntegration.Position = DockTrayWidgetPosition.AfterPinned;
             original.TrayIntegration.ShowCpuRamPill = true;
             original.EnableAutoGameMode = true;
@@ -240,6 +241,7 @@ public sealed class V2FeaturesTests
             Assert.True(imported.EnableWin11AcrylicBlur);
             Assert.True(imported.TrayIntegration.HideNativeWindowsTray);
             Assert.True(imported.TrayIntegration.ShowTrayWidgetOnDock);
+            Assert.True(imported.TrayIntegration.ShowInlineTrayAppIcons);
             Assert.Equal(DockTrayWidgetPosition.AfterPinned, imported.TrayIntegration.Position);
             Assert.True(imported.TrayIntegration.ShowCpuRamPill);
             Assert.True(imported.EnableAutoGameMode);

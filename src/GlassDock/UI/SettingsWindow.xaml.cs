@@ -158,6 +158,8 @@ public partial class SettingsWindow : Window
             HideNativeTrayCheck.IsChecked = tray.HideNativeWindowsTray;
             SelectComboByTag(TrayWidgetPositionCombo, tray.Position.ToString());
             TrayShowAppsCheck.IsChecked = tray.ShowOverflowAppsButton;
+            TrayShowInlineAppsCheck.IsChecked = tray.ShowInlineTrayAppIcons;
+            TrayShowInlineAppsCheck.IsEnabled = tray.ShowOverflowAppsButton;
             TrayShowImeCheck.IsChecked = tray.ShowImeIndicator;
             TrayShowNetworkCheck.IsChecked = tray.ShowNetworkIcon;
             TrayShowVolumeCheck.IsChecked = tray.ShowVolumeControl;
@@ -619,6 +621,8 @@ public partial class SettingsWindow : Window
             _draft.TrayIntegration.Position = trayPos;
         }
         _draft.TrayIntegration.ShowOverflowAppsButton = TrayShowAppsCheck.IsChecked == true;
+        _draft.TrayIntegration.ShowInlineTrayAppIcons = TrayShowInlineAppsCheck.IsChecked == true;
+        TrayShowInlineAppsCheck.IsEnabled = _draft.TrayIntegration.ShowOverflowAppsButton;
         _draft.TrayIntegration.ShowImeIndicator = TrayShowImeCheck.IsChecked == true;
         _draft.TrayIntegration.ShowNetworkIcon = TrayShowNetworkCheck.IsChecked == true;
         _draft.TrayIntegration.ShowVolumeControl = TrayShowVolumeCheck.IsChecked == true;
