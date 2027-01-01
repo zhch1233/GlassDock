@@ -1,0 +1,60 @@
+<Window x:Class="GlassDock.UI.Dialogs.TrayAppsPopupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        Topmost="True"
+        ResizeMode="NoResize"
+        Width="310"
+        SizeToContent="Height"
+        WindowStartupLocation="Manual"
+        Deactivated="Window_Deactivated"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <Border Margin="10"
+            CornerRadius="16"
+            Background="#EE161A24"
+            BorderBrush="#48FFFFFF"
+            BorderThickness="1"
+            Padding="12">
+        <Border.Effect>
+            <DropShadowEffect Color="#000000" BlurRadius="22" ShadowDepth="5" Opacity="0.52" Direction="270"/>
+        </Border.Effect>
+        <StackPanel>
+            <DockPanel Margin="2,0,2,8">
+                <TextBlock Text="后台托盘应用与系统控制" FontSize="13" FontWeight="SemiBold" Foreground="#F3F7FF" VerticalAlignment="Center"/>
+                <TextBlock x:Name="CountBadgeText" DockPanel.Dock="Right" HorizontalAlignment="Right" FontSize="11" Foreground="#88C6FF" VerticalAlignment="Center"/>
+            </DockPanel>
+
+            <!-- Active Background Tray Apps Grid -->
+            <ScrollViewer MaxHeight="230" VerticalScrollBarVisibility="Auto">
+                <WrapPanel x:Name="AppsWrapPanel" Orientation="Horizontal"/>
+            </ScrollViewer>
+
+            <TextBlock x:Name="EmptyAppsText"
+                       Text="当前未检测到其他活跃后台托盘应用"
+                       Foreground="#8996AE"
+                       FontSize="11.5"
+                       HorizontalAlignment="Center"
+                       Margin="0,10,0,10"
+                       Visibility="Collapsed"/>
+
+            <Border Height="1" Background="#22FFFFFF" Margin="0,8,0,8"/>
+
+            <!-- Quick Windows System Links -->
+            <UniformGrid Columns="3" Margin="0,0,0,6">
+                <Button Content="📶 网络设置" Margin="2" Padding="6,5" FontSize="11.5" Click="OpenNetworkSettings_Click"/>
+                <Button Content="🔊 音量合成" Margin="2" Padding="6,5" FontSize="11.5" Click="OpenVolumeSettings_Click"/>
+                <Button Content="⚙ 系统设置" Margin="2" Padding="6,5" FontSize="11.5" Click="OpenSystemSettings_Click"/>
+            </UniformGrid>
+
+            <Button x:Name="RestoreNativeTrayBtn"
+                    Content="↺ 立即恢复 Windows 原生托盘显示"
+                    Padding="8,5"
+                    FontSize="11.5"
+                    Margin="2,2,2,0"
+                    Click="RestoreNativeTrayBtn_Click"/>
+        </StackPanel>
+    </Border>
+</Window>

@@ -29,6 +29,20 @@ public sealed class ProfileLaunchItem
     /// </summary>
     public int DelayAfterMs { get; set; } = 350;
 
+    /// <summary>
+    /// Optional saved window layout bounds restored automatically after launch.
+    /// </summary>
+    public bool RestoreWindowBounds { get; set; }
+    public int WindowX { get; set; }
+    public int WindowY { get; set; }
+    public int WindowWidth { get; set; }
+    public int WindowHeight { get; set; }
+    public bool WindowMaximized { get; set; }
+
+    public string LayoutSummary => RestoreWindowBounds
+        ? (WindowMaximized ? "最大化" : $"{WindowWidth}×{WindowHeight} @ ({WindowX},{WindowY})")
+        : "默认位置";
+
     public ProfileLaunchItem Clone() => new()
     {
         Id = Id,
@@ -40,7 +54,13 @@ public sealed class ProfileLaunchItem
         LaunchOrder = LaunchOrder,
         FloatingPriority = FloatingPriority,
         PinTopMost = PinTopMost,
-        DelayAfterMs = DelayAfterMs
+        DelayAfterMs = DelayAfterMs,
+        RestoreWindowBounds = RestoreWindowBounds,
+        WindowX = WindowX,
+        WindowY = WindowY,
+        WindowWidth = WindowWidth,
+        WindowHeight = WindowHeight,
+        WindowMaximized = WindowMaximized
     };
 }
 

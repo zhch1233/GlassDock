@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -15,6 +16,8 @@ namespace GlassDock.UI;
 
 public partial class DockWindow : Window
 {
+    private const string ReorderDragFormat = "GlassDock.ItemReorderId";
+
     private readonly IconService _iconService;
     private readonly DispatcherTimer _autoHideTimer;
 
@@ -22,6 +25,28 @@ public partial class DockWindow : Window
     private DockInstanceConfig _dockConfig = new();
     private DockThemeDefinition _activeTheme = DockThemeDefinition.CreateBuiltInPresets()[0];
     private List<FrequentItem> _frequentItems = [];
+    private HashSet<string> _runningProcesses = new(StringComparer.OrdinalIgnoreCase);
+    private SystemTraySnapshot? _lastTraySnapshot;
+
+    // Live references for flicker-free updates
+    private readonly List<(string? ProcessName, Ellipse Dot)> _runningDotBindings = [];
+    private readonly List<(Border Tile, ScaleTransform Scale)> _pinnedTiles = [];
+    private StackPanel? _trayAppsMiniPanel;
+    private TextBlock? _trayImeText;
+    private TextBlock? _trayNetText;
+    private Border? _trayNetBtn;
+    private TextBlock? _trayVolText;
+    private Border? _trayVolBtn;
+    private TextBlock? _trayBatText;
+    private Border? _trayBatBtn;
+    private TextBlock? _trayTimeText;
+    private TextBlock? _trayDateText;
+    private TextBlock? _trayStatsText;
+    private Border? _trayStatsPill;
+
+    // Drag-and-drop reorder state
+    private Point _dragStartPoint;
+    private string? _draggingItemId;
 
     private DockPosition _activePosition = DockPosition.Bottom;
     private int _activeMonitorIndex;
@@ -51,8 +76,10 @@ public partial class DockWindow : Window
         base.OnClosing(e);
     }
 
-    public event Action<DockItem>? ItemLaunchRequested;
+    public event Action<DockItem, bool>? ItemLaunchRequested; // (item, forceNewInstance)
+    public event Action<DockItem>? ItemCloseWindowRequested;
     public event Action<string, DockItem>? ItemRemoveRequested;
+    public event Action<string, string, string>? ItemReorderedRequested; // (dockId, sourceItemId, targetItemId)
     public event Action<string>? OpenFolderRequested;
     public event Action<FrequentItem>? FrequentItemLaunchRequested;
     public event Action<FrequentItem>? FrequentItemPinRequested;
@@ -63,6 +90,13 @@ public partial class DockWindow : Window
     public event Action<bool>? ToggleAlwaysShowRequested;
     public event Action<string>? SwitchGlobalPresetRequested;
     public event Action<int>? CycleGlobalPresetRequested;
+    public event Action<string>? SwitchThemeRequested;
+    public event Action? QuickSearchRequested;
+    public event Action<Point>? TrayAppsDrawerRequested;
+    public event Action<ActiveTrayAppInfo>? TrayAppClicked;
+    public event Action? TrayVolumeMuteToggleRequested;
+    public event Action<int>? TrayVolumeDeltaRequested;
+    public event Action? RestoreNativeTrayRequested;
 
     public DockWindow(IconService iconService)
     {
@@ -78,6 +112,7 @@ public partial class DockWindow : Window
         SourceInitialized += (_, _) =>
         {
             WindowBackdropHelper.ConfigureDockWindowStyles(this, noActivate: true);
+            WindowBackdropHelper.ApplyOptionalAcrylicBackdrop(this, _settings.EnableWin11AcrylicBlur);
         };
     }
 
@@ -106,10 +141,139 @@ public partial class DockWindow : Window
         bool alwaysVisible = settings.AlwaysShowDock || settings.SummonMode == SummonMode.AlwaysVisible;
         IsAutoHideEnabled = !alwaysVisible;
 
+        if (IsLoaded)
+        {
+            WindowBackdropHelper.ApplyOptionalAcrylicBackdrop(this, _settings.EnableWin11AcrylicBlur);
+        }
+
         ApplyVisualTheme();
         RebuildContents();
+        if (_lastTraySnapshot is not null)
+        {
+            UpdateSystemTraySnapshot(_lastTraySnapshot);
+        }
         UpdateLayout();
         RepositionToActiveEdge();
+    }
+
+    /// <summary>
+    /// Smoothly updates running-app indicator dots without rebuilding dock UI elements.
+    /// </summary>
+    public void UpdateRunningProcesses(HashSet<string> runningProcessNames)
+    {
+        _runningProcesses = runningProcessNames;
+        bool showDots = _settings.ShowRunningIndicators;
+
+        foreach (var (procName, dot) in _runningDotBindings)
+        {
+            bool isRunning = showDots &&
+                             !string.IsNullOrWhiteSpace(procName) &&
+                             _runningProcesses.Contains(procName);
+            dot.Visibility = isRunning ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    /// <summary>
+    /// Updates live System Tray Widget telemetry (clock, date, battery, network, volume, IME, CPU/RAM, tray apps)
+    /// without flickering or rebuilding the rest of the dock.
+    /// </summary>
+    public void UpdateSystemTraySnapshot(SystemTraySnapshot snapshot)
+    {
+        _lastTraySnapshot = snapshot;
+        if (TrayWidgetPanel.Visibility != Visibility.Visible)
+            return;
+
+        if (_trayTimeText is not null)
+            _trayTimeText.Text = snapshot.TimeText;
+
+        if (_trayDateText is not null)
+            _trayDateText.Text = snapshot.DateText;
+
+        if (_trayImeText is not null)
+            _trayImeText.Text = snapshot.ImeLabel;
+
+        if (_trayNetText is not null && _trayNetBtn is not null)
+        {
+            _trayNetText.Text = !snapshot.IsNetworkConnected ? "⚠" : (snapshot.IsWifi ? "📶" : "🌐");
+            _trayNetBtn.ToolTip = CreateRichToolTip(snapshot.NetworkLabel, "点击打开 Windows 网络设置", null);
+        }
+
+        if (_trayVolText is not null && _trayVolBtn is not null)
+        {
+            _trayVolText.Text = snapshot.IsMuted || snapshot.VolumePercent == 0
+                ? "🔇"
+                : (snapshot.VolumePercent < 45 ? "🔉" : "🔊");
+            string volState = snapshot.IsMuted ? $"已静音 ({snapshot.VolumePercent}%)" : $"主音量 {snapshot.VolumePercent}%";
+            _trayVolBtn.ToolTip = CreateRichToolTip(volState, "左键静音切换 · 滚轮上下调音量 · 右键音量合成器", null);
+        }
+
+        if (_trayBatText is not null && _trayBatBtn is not null)
+        {
+            if (snapshot.HasBattery)
+            {
+                _trayBatBtn.Visibility = Visibility.Visible;
+                _trayBatText.Text = snapshot.IsCharging ? $"⚡{snapshot.BatteryPercent}%" : $"🔋{snapshot.BatteryPercent}%";
+                _trayBatBtn.ToolTip = CreateRichToolTip(
+                    $"电量 {snapshot.BatteryPercent}%",
+                    snapshot.IsCharging ? "正在接通电源充电" : "正在使用电池供电",
+                    null);
+            }
+            else
+            {
+                _trayBatBtn.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        if (_trayStatsText is not null && _trayStatsPill is not null)
+        {
+            _trayStatsText.Text = $"CPU {snapshot.CpuPercent}% · RAM {snapshot.RamPercent}%";
+        }
+
+        if (_trayAppsMiniPanel is not null)
+        {
+            RebuildMiniTrayAppIcons(snapshot.ActiveTrayApps);
+        }
+    }
+
+    private void RebuildMiniTrayAppIcons(IReadOnlyList<ActiveTrayAppInfo> apps)
+    {
+        if (_trayAppsMiniPanel is null) return;
+        _trayAppsMiniPanel.Children.Clear();
+
+        var promoted = apps.Take(3).ToList();
+        foreach (var app in promoted)
+        {
+            var icon = _iconService.GetIcon(app.ExecutablePath, DockItemKind.Application);
+            var img = new Image
+            {
+                Source = icon,
+                Width = 17,
+                Height = 17,
+                Stretch = Stretch.Uniform
+            };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+
+            var miniBtn = new Border
+            {
+                Width = 24,
+                Height = 24,
+                CornerRadius = new CornerRadius(6),
+                Background = Brushes.Transparent,
+                Margin = new Thickness(1),
+                Cursor = Cursors.Hand,
+                Child = img,
+                ToolTip = CreateRichToolTip(app.Name, "后台托盘应用 · 点击唤出", app.Tooltip)
+            };
+            ConfigureToolTipTiming(miniBtn);
+            miniBtn.MouseEnter += (_, _) => miniBtn.Background = new SolidColorBrush(Color.FromArgb(46, 255, 255, 255));
+            miniBtn.MouseLeave += (_, _) => miniBtn.Background = Brushes.Transparent;
+            miniBtn.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                TrayAppClicked?.Invoke(app);
+            };
+            _trayAppsMiniPanel.Children.Add(miniBtn);
+        }
     }
 
     /// <summary>
@@ -125,7 +289,6 @@ public partial class DockWindow : Window
 
         if (sameEdgeAlreadyShown)
         {
-            // Keep existing dock open smoothly without destroying tiles while cursor hovers on the same edge.
             _autoHideTimer.Stop();
             return;
         }
@@ -141,6 +304,8 @@ public partial class DockWindow : Window
         if (edgeChanged)
         {
             RebuildContents();
+            if (_lastTraySnapshot is not null)
+                UpdateSystemTraySnapshot(_lastTraySnapshot);
         }
         UpdateLayout();
         RepositionToActiveEdge();
@@ -163,6 +328,8 @@ public partial class DockWindow : Window
 
         ApplyOrientation(_activePosition);
         RebuildContents();
+        if (_lastTraySnapshot is not null)
+            UpdateSystemTraySnapshot(_lastTraySnapshot);
         UpdateLayout();
         RepositionToActiveEdge();
     }
@@ -172,8 +339,6 @@ public partial class DockWindow : Window
         if (!force && _lastAppliedTopMost == topMost)
             return;
 
-        // While user is hovering or viewing tooltips/context menu, avoid re-issuing HWND_TOPMOST
-        // so WPF tooltip popups and menus are never pushed behind the dock.
         if (!force && (_isMouseInside || _isContextMenuOpen) && _lastAppliedTopMost == true && topMost)
             return;
 
@@ -324,6 +489,7 @@ public partial class DockWindow : Window
         FrequentDivider.Background = dividerBrush;
         ProfilesDivider.Background = dividerBrush;
         ControlsDivider.Background = dividerBrush;
+        TrayWidgetDivider.Background = dividerBrush;
 
         if (t.Shadow.Enabled && t.Shadow.Opacity > 0.01)
         {
@@ -359,10 +525,12 @@ public partial class DockWindow : Window
         FrequentItemsPanel.Orientation = orientation;
         ProfilesPanel.Orientation = orientation;
         ControlsPanel.Orientation = orientation;
+        TrayWidgetPanel.Orientation = orientation;
 
         StyleDivider(FrequentDivider, isVertical);
         StyleDivider(ProfilesDivider, isVertical);
         StyleDivider(ControlsDivider, isVertical);
+        StyleDivider(TrayWidgetDivider, isVertical);
     }
 
     private static void StyleDivider(Border divider, bool isVertical)
@@ -387,6 +555,22 @@ public partial class DockWindow : Window
         FrequentItemsPanel.Children.Clear();
         ProfilesPanel.Children.Clear();
         ControlsPanel.Children.Clear();
+        TrayWidgetPanel.Children.Clear();
+        _runningDotBindings.Clear();
+        _pinnedTiles.Clear();
+
+        _trayAppsMiniPanel = null;
+        _trayImeText = null;
+        _trayNetText = null;
+        _trayNetBtn = null;
+        _trayVolText = null;
+        _trayVolBtn = null;
+        _trayBatText = null;
+        _trayBatBtn = null;
+        _trayTimeText = null;
+        _trayDateText = null;
+        _trayStatsText = null;
+        _trayStatsPill = null;
 
         var el = _activeTheme.Elements;
         Color textCol = ParseColorOrDefault(el.TextColor, Color.FromRgb(240, 244, 252));
@@ -399,8 +583,9 @@ public partial class DockWindow : Window
 
         double iconSize = _settings.IconSize;
         var items = _settings.ResolveItemsForDock(_dockConfig);
+        bool isVertical = _activePosition is DockPosition.Left or DockPosition.Right;
 
-        // 1. Pinned / Custom Shortcuts
+        // 1. Pinned / Custom Shortcuts (including custom visual Separators)
         if (items.Count == 0)
         {
             var emptyHint = new TextBlock
@@ -418,7 +603,14 @@ public partial class DockWindow : Window
         {
             foreach (var item in items)
             {
-                PinnedItemsPanel.Children.Add(CreatePinnedItemTile(item, iconSize, textBrush, hoverBg));
+                if (item.IsSeparator)
+                {
+                    PinnedItemsPanel.Children.Add(CreateCustomSeparatorElement(item, isVertical));
+                }
+                else
+                {
+                    PinnedItemsPanel.Children.Add(CreatePinnedItemTile(item, iconSize, textBrush, hoverBg));
+                }
             }
         }
 
@@ -434,7 +626,7 @@ public partial class DockWindow : Window
             }
         }
 
-        // 3. Saved Launch Profiles (ordered launch + floating priority)
+        // 3. Saved Launch Profiles (ordered launch + floating priority + layout restore)
         var visibleProfiles = _dockConfig.ShowLaunchProfiles
             ? _settings.LaunchProfiles.Where(p => p.ShowOnDock && p.Items.Count > 0).ToList()
             : [];
@@ -449,7 +641,7 @@ public partial class DockWindow : Window
             }
         }
 
-        // 4. Quick Controls: Global Preset Cycle (when 2+ presets) + Always-Visible Pin toggle + Game Mode toggle + Settings
+        // 4. Quick Controls: Global Preset Cycle (when 2+ presets) + Spotlight + Pin + Game Mode + Settings
         if (_dockConfig.ContentMode == DockContentMode.SharedGlobal && _settings.GlobalItemSets.Count > 1)
         {
             var activePreset = _settings.GetActiveGlobalItemPreset();
@@ -459,6 +651,16 @@ public partial class DockWindow : Window
                 textBrush: new SolidColorBrush(Color.FromRgb(126, 194, 255)),
                 hoverBg: hoverBg,
                 onClick: () => CycleGlobalPresetRequested?.Invoke(1)));
+        }
+
+        if (_settings.EnableQuickSearchTrigger)
+        {
+            ControlsPanel.Children.Add(CreateUtilityButton(
+                glyph: "🔍",
+                tooltip: $"快捷搜索栏 Spotlight ({_settings.QuickSearchTrigger.GetDisplayText()})",
+                textBrush: textBrush,
+                hoverBg: hoverBg,
+                onClick: () => QuickSearchRequested?.Invoke()));
         }
 
         bool isAlwaysShown = _settings.AlwaysShowDock || _settings.SummonMode == SummonMode.AlwaysVisible;
@@ -484,6 +686,375 @@ public partial class DockWindow : Window
             textBrush: textBrush,
             hoverBg: hoverBg,
             onClick: () => OpenSettingsRequested?.Invoke()));
+
+        // 5. Integrated System Tray Widget (Position configurable: Start / AfterPinned / End)
+        BuildSystemTrayWidget(textBrush, hoverBg, isVertical);
+    }
+
+    private void BuildSystemTrayWidget(Brush textBrush, Brush hoverBg, bool isVertical)
+    {
+        var cfg = _settings.TrayIntegration;
+        bool showTray = cfg.ShowTrayWidgetOnDock;
+
+        // Re-order TrayWidgetPanel & TrayWidgetDivider inside MainDockPanel according to user preference
+        MainDockPanel.Children.Remove(TrayWidgetPanel);
+        MainDockPanel.Children.Remove(TrayWidgetDivider);
+
+        if (!showTray)
+        {
+            TrayWidgetDivider.Visibility = Visibility.Collapsed;
+            TrayWidgetPanel.Visibility = Visibility.Collapsed;
+            MainDockPanel.Children.Add(TrayWidgetDivider);
+            MainDockPanel.Children.Add(TrayWidgetPanel);
+            return;
+        }
+
+        TrayWidgetDivider.Visibility = Visibility.Visible;
+        TrayWidgetPanel.Visibility = Visibility.Visible;
+
+        switch (cfg.Position)
+        {
+            case DockTrayWidgetPosition.Start:
+                MainDockPanel.Children.Insert(0, TrayWidgetPanel);
+                MainDockPanel.Children.Insert(1, TrayWidgetDivider);
+                break;
+
+            case DockTrayWidgetPosition.AfterPinned:
+                int pinnedIdx = MainDockPanel.Children.IndexOf(PinnedItemsPanel);
+                MainDockPanel.Children.Insert(pinnedIdx + 1, TrayWidgetDivider);
+                MainDockPanel.Children.Insert(pinnedIdx + 2, TrayWidgetPanel);
+                break;
+
+            default: // End
+                MainDockPanel.Children.Add(TrayWidgetDivider);
+                MainDockPanel.Children.Add(TrayWidgetPanel);
+                break;
+        }
+
+        // 5a. Overflow '^' button + up to 3 active background tray apps
+        if (cfg.ShowOverflowAppsButton)
+        {
+            var chevronBtn = CreateTrayMiniButton("^", "查看隐藏与运行中的后台托盘应用", textBrush, hoverBg, null);
+            chevronBtn.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                var anchor = GetElementCenterScreenDip(chevronBtn);
+                TrayAppsDrawerRequested?.Invoke(anchor);
+            };
+            TrayWidgetPanel.Children.Add(chevronBtn);
+
+            _trayAppsMiniPanel = new StackPanel
+            {
+                Orientation = isVertical ? Orientation.Vertical : Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            TrayWidgetPanel.Children.Add(_trayAppsMiniPanel);
+        }
+
+        // 5b. IME indicator ('中' / '英')
+        if (cfg.ShowImeIndicator)
+        {
+            _trayImeText = new TextBlock
+            {
+                Text = "中",
+                Foreground = textBrush,
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var imePill = new Border
+            {
+                MinWidth = 24,
+                Height = 26,
+                Padding = new Thickness(5, 0, 5, 0),
+                Margin = new Thickness(2),
+                CornerRadius = new CornerRadius(7),
+                Background = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255)),
+                Child = _trayImeText,
+                ToolTip = CreateRichToolTip("输入法状态", "自动检测当前前台窗口中/英输入模式", null)
+            };
+            ConfigureToolTipTiming(imePill);
+            TrayWidgetPanel.Children.Add(imePill);
+        }
+
+        // 5c. Network indicator
+        if (cfg.ShowNetworkIcon)
+        {
+            _trayNetText = new TextBlock
+            {
+                Text = "📶",
+                Foreground = textBrush,
+                FontSize = 13,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            _trayNetBtn = new Border
+            {
+                Width = 28,
+                Height = 28,
+                Margin = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Background = Brushes.Transparent,
+                Cursor = Cursors.Hand,
+                Child = _trayNetText,
+                ToolTip = CreateRichToolTip("网络状态", "点击打开 Windows 网络设置", null)
+            };
+            ConfigureToolTipTiming(_trayNetBtn);
+            _trayNetBtn.MouseEnter += (_, _) => _trayNetBtn.Background = hoverBg;
+            _trayNetBtn.MouseLeave += (_, _) => _trayNetBtn.Background = Brushes.Transparent;
+            _trayNetBtn.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                try { Process.Start(new ProcessStartInfo("ms-settings:network-wifi") { UseShellExecute = true }); } catch { }
+            };
+            TrayWidgetPanel.Children.Add(_trayNetBtn);
+        }
+
+        // 5d. Volume button (left-click mute, wheel volume +/-4%, right-click volume mixer)
+        if (cfg.ShowVolumeControl)
+        {
+            _trayVolText = new TextBlock
+            {
+                Text = "🔊",
+                Foreground = textBrush,
+                FontSize = 13.5,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            _trayVolBtn = new Border
+            {
+                Width = 28,
+                Height = 28,
+                Margin = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Background = Brushes.Transparent,
+                Cursor = Cursors.Hand,
+                Child = _trayVolText,
+                ToolTip = CreateRichToolTip("系统音量", "左键静音切换 · 滚轮调节音量 · 右键音量合成器", null)
+            };
+            ConfigureToolTipTiming(_trayVolBtn);
+            _trayVolBtn.MouseEnter += (_, _) => _trayVolBtn.Background = hoverBg;
+            _trayVolBtn.MouseLeave += (_, _) => _trayVolBtn.Background = Brushes.Transparent;
+            _trayVolBtn.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                TrayVolumeMuteToggleRequested?.Invoke();
+            };
+            _trayVolBtn.MouseRightButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                try { Process.Start(new ProcessStartInfo("ms-settings:apps-volume") { UseShellExecute = true }); } catch { }
+            };
+            _trayVolBtn.PreviewMouseWheel += (_, e) =>
+            {
+                e.Handled = true;
+                TrayVolumeDeltaRequested?.Invoke(e.Delta > 0 ? 4 : -4);
+            };
+            TrayWidgetPanel.Children.Add(_trayVolBtn);
+        }
+
+        // 5e. Battery indicator
+        if (cfg.ShowBatteryStatus)
+        {
+            _trayBatText = new TextBlock
+            {
+                Text = "🔋100%",
+                Foreground = textBrush,
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            _trayBatBtn = new Border
+            {
+                Padding = new Thickness(5, 3, 5, 3),
+                Margin = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Background = Brushes.Transparent,
+                Cursor = Cursors.Hand,
+                Child = _trayBatText
+            };
+            ConfigureToolTipTiming(_trayBatBtn);
+            _trayBatBtn.MouseEnter += (_, _) => _trayBatBtn.Background = hoverBg;
+            _trayBatBtn.MouseLeave += (_, _) => _trayBatBtn.Background = Brushes.Transparent;
+            _trayBatBtn.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                try { Process.Start(new ProcessStartInfo("ms-settings:powersleep") { UseShellExecute = true }); } catch { }
+            };
+            TrayWidgetPanel.Children.Add(_trayBatBtn);
+        }
+
+        // 5f. Optional compact CPU / RAM pill
+        if (cfg.ShowCpuRamPill)
+        {
+            _trayStatsText = new TextBlock
+            {
+                Text = "CPU 0% · RAM 0%",
+                Foreground = new SolidColorBrush(Color.FromRgb(146, 206, 255)),
+                FontSize = 10.5,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            _trayStatsPill = new Border
+            {
+                Padding = new Thickness(7, 4, 7, 4),
+                Margin = new Thickness(3, 1, 3, 1),
+                CornerRadius = new CornerRadius(8),
+                Background = new SolidColorBrush(Color.FromArgb(26, 77, 163, 255)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(75, 77, 163, 255)),
+                BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand,
+                Child = _trayStatsText,
+                ToolTip = CreateRichToolTip("实时性能监控", "点击打开 Windows 任务管理器", null)
+            };
+            ConfigureToolTipTiming(_trayStatsPill);
+            _trayStatsPill.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                try { Process.Start(new ProcessStartInfo("taskmgr.exe") { UseShellExecute = true }); } catch { }
+            };
+            TrayWidgetPanel.Children.Add(_trayStatsPill);
+        }
+
+        // 5g. Clock & Date stack (matching Windows 11 right-side tray style)
+        if (cfg.ShowClockAndDate)
+        {
+            _trayTimeText = new TextBlock
+            {
+                Text = DateTime.Now.ToString("HH:mm"),
+                Foreground = textBrush,
+                FontSize = isVertical ? 11.5 : 12.5,
+                FontWeight = FontWeights.SemiBold,
+                HorizontalAlignment = isVertical ? HorizontalAlignment.Center : HorizontalAlignment.Right
+            };
+            _trayDateText = new TextBlock
+            {
+                Text = DateTime.Now.ToString("yyyy/M/d"),
+                Foreground = textBrush,
+                Opacity = 0.78,
+                FontSize = isVertical ? 9.5 : 10,
+                HorizontalAlignment = isVertical ? HorizontalAlignment.Center : HorizontalAlignment.Right
+            };
+
+            var clockStack = new StackPanel
+            {
+                Orientation = Orientation.Vertical,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            clockStack.Children.Add(_trayTimeText);
+            clockStack.Children.Add(_trayDateText);
+
+            var clockBtn = new Border
+            {
+                Padding = new Thickness(7, 3, 7, 3),
+                Margin = new Thickness(2, 0, 2, 0),
+                CornerRadius = new CornerRadius(8),
+                Background = Brushes.Transparent,
+                Cursor = Cursors.Hand,
+                Child = clockStack,
+                ToolTip = CreateRichToolTip("系统时间与日期", "点击打开日期与时间设置", null)
+            };
+            ConfigureToolTipTiming(clockBtn);
+            clockBtn.MouseEnter += (_, _) => clockBtn.Background = hoverBg;
+            clockBtn.MouseLeave += (_, _) => clockBtn.Background = Brushes.Transparent;
+            clockBtn.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                try { Process.Start(new ProcessStartInfo("ms-settings:dateandtime") { UseShellExecute = true }); } catch { }
+            };
+            TrayWidgetPanel.Children.Add(clockBtn);
+        }
+    }
+
+    private Border CreateTrayMiniButton(string glyph, string tooltip, Brush textBrush, Brush hoverBg, Action? onClick)
+    {
+        var btn = new Border
+        {
+            Width = 26,
+            Height = 26,
+            CornerRadius = new CornerRadius(7),
+            Background = Brushes.Transparent,
+            Margin = new Thickness(1),
+            Cursor = Cursors.Hand,
+            ToolTip = CreateRichToolTip(tooltip, null, null),
+            Child = new TextBlock
+            {
+                Text = glyph,
+                Foreground = textBrush,
+                FontSize = 13,
+                FontWeight = FontWeights.Bold,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            }
+        };
+        ConfigureToolTipTiming(btn);
+        btn.MouseEnter += (_, _) => btn.Background = hoverBg;
+        btn.MouseLeave += (_, _) => btn.Background = Brushes.Transparent;
+        if (onClick is not null)
+        {
+            btn.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                onClick();
+            };
+        }
+        return btn;
+    }
+
+    private Point GetElementCenterScreenDip(FrameworkElement el)
+    {
+        try
+        {
+            var ptPx = el.PointToScreen(new Point(el.ActualWidth / 2.0, el.ActualHeight / 2.0));
+            var dpi = VisualTreeHelper.GetDpi(this);
+            return new Point(ptPx.X / (dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0), ptPx.Y / (dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0));
+        }
+        catch
+        {
+            return new Point(Left + Width / 2.0, Top);
+        }
+    }
+
+    private UIElement CreateCustomSeparatorElement(DockItem item, bool isVertical)
+    {
+        Color divCol = ParseColorOrDefault(_activeTheme.Elements.DividerColor, Colors.White);
+        var line = new Border
+        {
+            Width = isVertical ? 26 : 1.5,
+            Height = isVertical ? 1.5 : Math.Max(22, _settings.IconSize * 0.65),
+            CornerRadius = new CornerRadius(1),
+            Background = new SolidColorBrush(Color.FromArgb(110, divCol.R, divCol.G, divCol.B)),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        var holder = new Border
+        {
+            Padding = isVertical ? new Thickness(4, 5, 4, 5) : new Thickness(6, 4, 6, 4),
+            Background = Brushes.Transparent,
+            Child = line,
+            ToolTip = CreateRichToolTip("自定义分隔线", "右键可移除此分隔线", null)
+        };
+        ConfigureToolTipTiming(holder);
+
+        var menu = new ContextMenu();
+        menu.Opened += (_, _) => _isContextMenuOpen = true;
+        menu.Closed += (_, _) =>
+        {
+            _isContextMenuOpen = false;
+            ScheduleAutoHideIfNeeded();
+        };
+        var delMi = new MenuItem { Header = "移除分隔线" };
+        delMi.Click += (_, _) => ItemRemoveRequested?.Invoke(_dockConfig.Id, item);
+        menu.Items.Add(delMi);
+        holder.ContextMenu = menu;
+
+        return holder;
     }
 
     private UIElement CreatePinnedItemTile(DockItem item, double iconSize, Brush textBrush, Brush hoverBg)
@@ -522,8 +1093,27 @@ public partial class DockWindow : Window
             });
         }
 
+        // Running App Indicator Dot (macOS-style glowing dot beneath running apps)
+        string? procName = RunningProcessTrackerService.ExtractNormalizedProcessName(item.TargetPath);
+        bool isRunningNow = _settings.ShowRunningIndicators &&
+                            !string.IsNullOrWhiteSpace(procName) &&
+                            _runningProcesses.Contains(procName);
+        var runningDot = new Ellipse
+        {
+            Width = 5,
+            Height = 5,
+            Fill = new SolidColorBrush(Color.FromRgb(102, 186, 255)),
+            Margin = new Thickness(0, 3, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Visibility = isRunningNow ? Visibility.Visible : Visibility.Collapsed
+        };
+        stack.Children.Add(runningDot);
+        _runningDotBindings.Add((procName, runningDot));
+
         double tileSpacing = _activeTheme.Elements.ItemSpacing / 2.0;
         var scale = new ScaleTransform(1.0, 1.0);
+        int tileIdx = _pinnedTiles.Count;
+
         var tile = new Border
         {
             Child = stack,
@@ -532,22 +1122,110 @@ public partial class DockWindow : Window
             Padding = new Thickness(6),
             Margin = new Thickness(tileSpacing),
             Cursor = Cursors.Hand,
+            AllowDrop = true,
             RenderTransformOrigin = new Point(0.5, 0.5),
             RenderTransform = scale,
             ToolTip = CreateRichToolTip(item.Name, FormatKindDisplay(item.Kind), item.TargetPath)
         };
         ConfigureToolTipTiming(tile);
+        _pinnedTiles.Add((tile, scale));
 
-        AttachHoverAnimation(tile, scale, hoverBg);
+        // macOS Fisheye Wave Magnification OR Classic Single-Tile Hover Zoom
+        tile.MouseEnter += (_, _) =>
+        {
+            tile.Background = hoverBg;
+            if (_settings.EnableHoverZoom)
+            {
+                if (_settings.EnableFisheyeWaveZoom)
+                    ApplyFisheyeWave(tileIdx);
+                else
+                    AnimateScale(scale, 1.18);
+            }
+        };
+        tile.MouseLeave += (_, _) =>
+        {
+            tile.Background = Brushes.Transparent;
+            if (_settings.EnableHoverZoom)
+            {
+                if (_settings.EnableFisheyeWaveZoom)
+                    ResetFisheyeWave();
+                else
+                    AnimateScale(scale, 1.0);
+            }
+        };
+
+        // Drag-and-drop in-dock reordering
+        tile.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            _dragStartPoint = e.GetPosition(this);
+            _draggingItemId = item.Id;
+        };
+        tile.PreviewMouseMove += (_, e) =>
+        {
+            if (e.LeftButton != MouseButtonState.Pressed || _draggingItemId != item.Id)
+                return;
+
+            var pos = e.GetPosition(this);
+            if (Math.Abs(pos.X - _dragStartPoint.X) > SystemParameters.MinimumHorizontalDragDistance * 1.5 ||
+                Math.Abs(pos.Y - _dragStartPoint.Y) > SystemParameters.MinimumVerticalDragDistance * 1.5)
+            {
+                _draggingItemId = null;
+                var data = new DataObject(ReorderDragFormat, item.Id);
+                DragDrop.DoDragDrop(tile, data, DragDropEffects.Move);
+            }
+        };
+        tile.DragOver += (_, e) =>
+        {
+            if (e.Data.GetDataPresent(ReorderDragFormat))
+            {
+                e.Effects = DragDropEffects.Move;
+                e.Handled = true;
+            }
+        };
+        tile.Drop += (_, e) =>
+        {
+            if (e.Data.GetDataPresent(ReorderDragFormat) &&
+                e.Data.GetData(ReorderDragFormat) is string sourceId &&
+                !sourceId.Equals(item.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                e.Handled = true;
+                ItemReorderedRequested?.Invoke(_dockConfig.Id, sourceId, item.Id);
+            }
+        };
 
         tile.MouseLeftButtonUp += (_, e) =>
         {
+            _draggingItemId = null;
             e.Handled = true;
-            ItemLaunchRequested?.Invoke(item);
+            ItemLaunchRequested?.Invoke(item, false);
         };
 
-        tile.ContextMenu = BuildPinnedItemContextMenu(item);
+        tile.ContextMenu = BuildPinnedItemContextMenu(item, procName);
         return tile;
+    }
+
+    private void ApplyFisheyeWave(int hoveredIndex)
+    {
+        for (int i = 0; i < _pinnedTiles.Count; i++)
+        {
+            int dist = Math.Abs(i - hoveredIndex);
+            double factor = dist switch
+            {
+                0 => 1.25,
+                1 => 1.13,
+                2 => 1.05,
+                _ => 1.0
+            };
+            AnimateScale(_pinnedTiles[i].Scale, factor);
+        }
+    }
+
+    private void ResetFisheyeWave()
+    {
+        for (int i = 0; i < _pinnedTiles.Count; i++)
+        {
+            AnimateScale(_pinnedTiles[i].Scale, 1.0);
+        }
     }
 
     private UIElement CreateFrequentItemTile(FrequentItem freq, double iconSize, Brush textBrush, Brush hoverBg)
@@ -572,7 +1250,6 @@ public partial class DockWindow : Window
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
         grid.Children.Add(img);
 
-        // Small translucent indicator dot showing this is an auto-read frequent item
         var badge = new Ellipse
         {
             Width = 7,
@@ -759,7 +1436,7 @@ public partial class DockWindow : Window
         return btn;
     }
 
-    private ContextMenu BuildPinnedItemContextMenu(DockItem item)
+    private ContextMenu BuildPinnedItemContextMenu(DockItem item, string? procName)
     {
         var menu = new ContextMenu();
         menu.Opened += (_, _) => _isContextMenuOpen = true;
@@ -770,12 +1447,26 @@ public partial class DockWindow : Window
         };
 
         var openMi = new MenuItem { Header = $"打开 {item.Name}" };
-        openMi.Click += (_, _) => ItemLaunchRequested?.Invoke(item);
+        openMi.Click += (_, _) => ItemLaunchRequested?.Invoke(item, false);
         menu.Items.Add(openMi);
 
-        var folderMi = new MenuItem { Header = "打开所在文件夹" };
-        folderMi.Click += (_, _) => OpenFolderRequested?.Invoke(item.TargetPath);
-        menu.Items.Add(folderMi);
+        if (!string.IsNullOrWhiteSpace(procName))
+        {
+            var newInstMi = new MenuItem { Header = "新建窗口 / 强制新开实例" };
+            newInstMi.Click += (_, _) => ItemLaunchRequested?.Invoke(item, true);
+            menu.Items.Add(newInstMi);
+
+            var closeWinMi = new MenuItem { Header = "关闭运行中的窗口" };
+            closeWinMi.Click += (_, _) => ItemCloseWindowRequested?.Invoke(item);
+            menu.Items.Add(closeWinMi);
+        }
+
+        if (item.Kind is not DockItemKind.WebUrl and not DockItemKind.SystemAction)
+        {
+            var folderMi = new MenuItem { Header = "打开所在文件夹" };
+            folderMi.Click += (_, _) => OpenFolderRequested?.Invoke(item.TargetPath);
+            menu.Items.Add(folderMi);
+        }
 
         menu.Items.Add(new Separator());
 
@@ -806,6 +1497,88 @@ public partial class DockWindow : Window
         menu.Items.Add(settingsMi);
 
         return menu;
+    }
+
+    private void GlassCapsule_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        var menu = DockBlankContextMenu;
+        menu.Items.Clear();
+
+        menu.Opened -= BlankContextMenu_Opened;
+        menu.Closed -= BlankContextMenu_Closed;
+        menu.Opened += BlankContextMenu_Opened;
+        menu.Closed += BlankContextMenu_Closed;
+
+        var searchMi = new MenuItem { Header = "🔍 打开快捷搜索 (Spotlight)" };
+        searchMi.Click += (_, _) => QuickSearchRequested?.Invoke();
+        menu.Items.Add(searchMi);
+
+        bool isAlwaysShown = _settings.AlwaysShowDock || _settings.SummonMode == SummonMode.AlwaysVisible;
+        var pinMi = new MenuItem
+        {
+            Header = isAlwaysShown ? "取消常态显示（恢复自动隐藏）" : "开启常态显示工具栏"
+        };
+        pinMi.Click += (_, _) => ToggleAlwaysShowRequested?.Invoke(!isAlwaysShown);
+        menu.Items.Add(pinMi);
+
+        if (_settings.GlobalItemSets.Count > 1)
+        {
+            var presetSub = new MenuItem { Header = "切换全局项目方案" };
+            foreach (var preset in _settings.GlobalItemSets)
+            {
+                string pid = preset.Id;
+                var sub = new MenuItem
+                {
+                    Header = $"{preset.Name} ({preset.Items.Count} 项)",
+                    IsCheckable = true,
+                    IsChecked = preset.Id.Equals(_settings.ActiveGlobalItemSetId, StringComparison.OrdinalIgnoreCase)
+                };
+                sub.Click += (_, _) => SwitchGlobalPresetRequested?.Invoke(pid);
+                presetSub.Items.Add(sub);
+            }
+            menu.Items.Add(presetSub);
+        }
+
+        var themeSub = new MenuItem { Header = "快速切换美术主题" };
+        foreach (var builtIn in DockThemeDefinition.CreateBuiltInPresets())
+        {
+            string tid = builtIn.Id;
+            var sub = new MenuItem
+            {
+                Header = builtIn.Name,
+                IsCheckable = true,
+                IsChecked = builtIn.Id.Equals(_activeTheme.Id, StringComparison.OrdinalIgnoreCase)
+            };
+            sub.Click += (_, _) => SwitchThemeRequested?.Invoke(tid);
+            themeSub.Items.Add(sub);
+        }
+        menu.Items.Add(themeSub);
+
+        if (_settings.TrayIntegration.HideNativeWindowsTray)
+        {
+            menu.Items.Add(new Separator());
+            var restoreTrayMi = new MenuItem { Header = "↺ 立即恢复 Windows 原生托盘" };
+            restoreTrayMi.Click += (_, _) => RestoreNativeTrayRequested?.Invoke();
+            menu.Items.Add(restoreTrayMi);
+        }
+
+        menu.Items.Add(new Separator());
+
+        var gameMi = new MenuItem { Header = "🎮 切换到游戏模式" };
+        gameMi.Click += (_, _) => EnterGameModeRequested?.Invoke();
+        menu.Items.Add(gameMi);
+
+        var settingsMi = new MenuItem { Header = "⚙ 打开 GlassDock 设置..." };
+        settingsMi.Click += (_, _) => OpenSettingsRequested?.Invoke();
+        menu.Items.Add(settingsMi);
+    }
+
+    private void BlankContextMenu_Opened(object sender, RoutedEventArgs e) => _isContextMenuOpen = true;
+
+    private void BlankContextMenu_Closed(object sender, RoutedEventArgs e)
+    {
+        _isContextMenuOpen = false;
+        ScheduleAutoHideIfNeeded();
     }
 
     private void AttachHoverAnimation(Border element, ScaleTransform scale, Brush hoverBg, double zoomFactor = 1.18)
@@ -850,7 +1623,6 @@ public partial class DockWindow : Window
         int monIdx = Math.Clamp(_activeMonitorIndex, 0, monitors.Count - 1);
         var mon = monitors[monIdx];
 
-        // Prevent overflow beyond 92% of the target effective area (respecting native Windows taskbar!)
         var (areaL, areaT, areaR, areaB) = mon.GetEffectiveArea(_settings.AvoidNativeTaskbar);
         double maxCapsuleW = Math.Max(260, ((areaR - areaL) / scaleX) * 0.92);
         double maxCapsuleH = Math.Max(160, ((areaB - areaT) / scaleY) * 0.92);
@@ -864,7 +1636,6 @@ public partial class DockWindow : Window
         if (widthDip <= 1) widthDip = 260;
         if (heightDip <= 1) heightDip = 76;
 
-        // Account for the 16px transparent outer margin so the visible glass capsule sits cleanly at EdgeOffsetPx
         double visibleEdgeOffsetDip = _dockConfig.EdgeOffsetPx - 16.0;
         bool isVertical = _activePosition is DockPosition.Left or DockPosition.Right;
         double edgeAxisScale = isVertical ? scaleX : scaleY;
@@ -956,6 +1727,8 @@ public partial class DockWindow : Window
     private void Window_MouseLeave(object sender, MouseEventArgs e)
     {
         _isMouseInside = false;
+        if (_settings.EnableFisheyeWaveZoom)
+            ResetFisheyeWave();
         ScheduleAutoHideIfNeeded();
     }
 
@@ -983,6 +1756,11 @@ public partial class DockWindow : Window
         if (e.Data.GetDataPresent(DataFormats.FileDrop))
         {
             e.Effects = DragDropEffects.Copy;
+            e.Handled = true;
+        }
+        else if (e.Data.GetDataPresent(ReorderDragFormat))
+        {
+            e.Effects = DragDropEffects.Move;
             e.Handled = true;
         }
     }
@@ -1041,14 +1819,13 @@ public partial class DockWindow : Window
             _ => System.Windows.Controls.Primitives.PlacementMode.Top
         };
 
-        var tip = new ToolTip
+        return new ToolTip
         {
             Content = panel,
             Placement = placement,
             HorizontalOffset = _activePosition == DockPosition.Left ? 10 : (_activePosition == DockPosition.Right ? -10 : 0),
             VerticalOffset = _activePosition == DockPosition.Bottom ? -10 : (_activePosition == DockPosition.Top ? 10 : 0)
         };
-        return tip;
     }
 
     private static void ConfigureToolTipTiming(DependencyObject target)
@@ -1063,6 +1840,9 @@ public partial class DockWindow : Window
         DockItemKind.Application => "应用程序",
         DockItemKind.Folder => "文件夹",
         DockItemKind.Tool => "常用工具",
+        DockItemKind.WebUrl => "网页快捷方式",
+        DockItemKind.SystemAction => "系统快捷动作",
+        DockItemKind.Separator => "分隔线",
         _ => "文件"
     };
 

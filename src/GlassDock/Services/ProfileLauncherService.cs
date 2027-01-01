@@ -102,6 +102,7 @@ public sealed class ProfileLauncherService
 
             foreach (var hwnd in handles)
             {
+                ApplySavedWindowLayout(hwnd, item);
                 if (BringWindowInOrder(hwnd, pinTopMost: false))
                     arranged++;
             }
@@ -115,6 +116,7 @@ public sealed class ProfileLauncherService
 
             foreach (var hwnd in handles)
             {
+                ApplySavedWindowLayout(hwnd, item);
                 if (BringWindowInOrder(hwnd, pinTopMost: true))
                     arranged++;
             }
@@ -134,6 +136,41 @@ public sealed class ProfileLauncherService
         }
 
         return arranged;
+    }
+
+    private static void ApplySavedWindowLayout(IntPtr hwnd, ProfileLaunchItem item)
+    {
+        if (!item.RestoreWindowBounds || hwnd == IntPtr.Zero)
+            return;
+
+        try
+        {
+            if (Win32Interop.IsIconic(hwnd))
+            {
+                Win32Interop.ShowWindow(hwnd, Win32Interop.SW_RESTORE);
+            }
+
+            if (item.WindowWidth >= 100 && item.WindowHeight >= 80)
+            {
+                Win32Interop.SetWindowPos(
+                    hwnd,
+                    IntPtr.Zero,
+                    item.WindowX,
+                    item.WindowY,
+                    item.WindowWidth,
+                    item.WindowHeight,
+                    Win32Interop.SWP_NOZORDER | Win32Interop.SWP_NOACTIVATE);
+            }
+
+            if (item.WindowMaximized)
+            {
+                Win32Interop.ShowWindow(hwnd, Win32Interop.SW_MAXIMIZE);
+            }
+        }
+        catch
+        {
+            // Ignore layout restore errors on restricted/elevated windows.
+        }
     }
 
     private static bool BringWindowInOrder(IntPtr hwnd, bool pinTopMost)

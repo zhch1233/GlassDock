@@ -23,7 +23,11 @@
                 CornerRadius="18"
                 BorderThickness="1"
                 Padding="10,8"
-                SnapsToDevicePixels="True">
+                SnapsToDevicePixels="True"
+                ContextMenuOpening="GlassCapsule_ContextMenuOpening">
+            <Border.ContextMenu>
+                <ContextMenu x:Name="DockBlankContextMenu"/>
+            </Border.ContextMenu>
             <Border.Effect>
                 <DropShadowEffect Color="#000000"
                                   BlurRadius="22"
@@ -91,11 +95,26 @@
                                 Margin="8,4"
                                 CornerRadius="1"/>
 
-                        <!-- Quick Controls (Game Mode + Settings) -->
+                        <!-- Quick Controls (Preset Cycle + Pin + Game Mode + Settings) -->
                         <StackPanel x:Name="ControlsPanel"
                                     Orientation="Horizontal"
                                     VerticalAlignment="Center"
                                     HorizontalAlignment="Center"/>
+
+                        <!-- Divider for Integrated System Tray Widget (dynamically repositioned by user choice) -->
+                        <Border x:Name="TrayWidgetDivider"
+                                Width="1"
+                                Height="28"
+                                Margin="8,4"
+                                CornerRadius="1"
+                                Visibility="Collapsed"/>
+
+                        <!-- Integrated Windows System Tray Widget (Start / AfterPinned / End) -->
+                        <StackPanel x:Name="TrayWidgetPanel"
+                                    Orientation="Horizontal"
+                                    VerticalAlignment="Center"
+                                    HorizontalAlignment="Center"
+                                    Visibility="Collapsed"/>
                     </StackPanel>
                 </ScrollViewer>
             </Grid>

@@ -2,7 +2,7 @@ namespace GlassDock.Models;
 
 public sealed class AppSettings
 {
-    public int SchemaVersion { get; set; } = 3;
+    public int SchemaVersion { get; set; } = 4;
 
     // Primary Position & Screen (kept synced with primary dock for simple single-dock usage)
     public DockPosition Position { get; set; } = DockPosition.Bottom;
@@ -72,6 +72,32 @@ public sealed class AppSettings
     public GlassTheme Theme { get; set; } = GlassTheme.DarkGlass;
     public bool ShowLabels { get; set; } = false;
     public bool EnableHoverZoom { get; set; } = true;
+    public bool EnableFisheyeWaveZoom { get; set; } = true;
+    public bool ShowRunningIndicators { get; set; } = true;
+    public bool ActivateExistingWindowOnClick { get; set; } = true;
+    public bool EnableWin11AcrylicBlur { get; set; } = false;
+
+    // Native Windows System Tray Hiding & Dock Tray Widget
+    public TrayIntegrationSettings TrayIntegration { get; set; } = new();
+
+    // Smart Automation: Auto Game Mode & Context-Aware Auto-Preset & Quick Search
+    public bool EnableAutoGameMode { get; set; } = false;
+    public bool AutoGameModeOnExclusiveFullscreen { get; set; } = true;
+    public List<string> AutoGameModeProcesses { get; set; } = [];
+
+    public bool EnableContextAutoPreset { get; set; } = false;
+    public List<ContextPresetRule> ContextPresetRules { get; set; } = [];
+
+    public bool EnableQuickSearchTrigger { get; set; } = false;
+    public TriggerConfig QuickSearchTrigger { get; set; } = new()
+    {
+        TriggerType = ActiveTriggerType.KeyCombo,
+        VirtualKeyCode = 0x20, // Space
+        RequireCtrl = false,
+        RequireAlt = true,
+        RequireShift = false,
+        RequireWin = false
+    };
 
     // Mode & Work Mode Behavior
     public AppMode Mode { get; set; } = AppMode.Work;
@@ -311,6 +337,30 @@ public sealed class AppSettings
         }
         EnablePresetSwitchTrigger = IsPresetSwitchHotkeyEnabled();
 
+        QuickSearchTrigger ??= new TriggerConfig
+        {
+            TriggerType = ActiveTriggerType.KeyCombo,
+            VirtualKeyCode = 0x20,
+            RequireAlt = true
+        };
+        QuickSearchTrigger.Normalize();
+
+        TrayIntegration ??= new TrayIntegrationSettings();
+        AutoGameModeProcesses ??= [];
+        AutoGameModeProcesses = AutoGameModeProcesses
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => p.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        ContextPresetRules ??= [];
+        foreach (var rule in ContextPresetRules)
+        {
+            if (string.IsNullOrWhiteSpace(rule.Id))
+                rule.Id = Guid.NewGuid().ToString("N");
+            rule.ProcessName = (rule.ProcessName ?? string.Empty).Trim();
+        }
+
         PinnedItems ??= [];
         GlobalItemSets ??= [];
 
@@ -403,6 +453,18 @@ public sealed class AppSettings
             Theme = Theme,
             ShowLabels = ShowLabels,
             EnableHoverZoom = EnableHoverZoom,
+            EnableFisheyeWaveZoom = EnableFisheyeWaveZoom,
+            ShowRunningIndicators = ShowRunningIndicators,
+            ActivateExistingWindowOnClick = ActivateExistingWindowOnClick,
+            EnableWin11AcrylicBlur = EnableWin11AcrylicBlur,
+            TrayIntegration = TrayIntegration.Clone(),
+            EnableAutoGameMode = EnableAutoGameMode,
+            AutoGameModeOnExclusiveFullscreen = AutoGameModeOnExclusiveFullscreen,
+            AutoGameModeProcesses = AutoGameModeProcesses.ToList(),
+            EnableContextAutoPreset = EnableContextAutoPreset,
+            ContextPresetRules = ContextPresetRules.Select(r => r.Clone()).ToList(),
+            EnableQuickSearchTrigger = EnableQuickSearchTrigger,
+            QuickSearchTrigger = QuickSearchTrigger.Clone(),
             Mode = Mode,
             AllowFloatAboveNonFullscreen = AllowFloatAboveNonFullscreen,
             AllowFloatAboveBorderlessFullscreen = AllowFloatAboveBorderlessFullscreen,

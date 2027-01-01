@@ -23,8 +23,14 @@ public partial class App : Application
 
         AppDomain.CurrentDomain.UnhandledException += (_, exArgs) =>
         {
+            try { _controller?.NativeTrayControl.RestoreNativeTray(); } catch { }
             if (exArgs.ExceptionObject is Exception ex)
                 LogCrash(ex);
+        };
+
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            try { _controller?.NativeTrayControl.RestoreNativeTray(); } catch { }
         };
 
         _instanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool createdNew);
@@ -56,6 +62,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        try { _controller?.NativeTrayControl.RestoreNativeTray(); } catch { }
         _controller?.Dispose();
         if (_ownsMutex)
         {

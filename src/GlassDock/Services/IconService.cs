@@ -27,7 +27,14 @@ public sealed class IconService
         if (_cache.TryGetValue(cacheKey, out var cached))
             return cached;
 
-        ImageSource icon = ExtractIconCore(lookup, kind) ?? CreateFallbackIcon(kind);
+        ImageSource icon = kind switch
+        {
+            DockItemKind.SystemAction => CreateSystemActionIcon(targetPath),
+            DockItemKind.WebUrl => !string.IsNullOrWhiteSpace(customIconPath) && File.Exists(customIconPath)
+                ? (ExtractIconCore(lookup, kind) ?? CreateWebUrlIcon(targetPath))
+                : CreateWebUrlIcon(targetPath),
+            _ => ExtractIconCore(lookup, kind) ?? CreateFallbackIcon(kind)
+        };
         if (icon.CanFreeze && !icon.IsFrozen)
             icon.Freeze();
 
@@ -185,6 +192,75 @@ public sealed class IconService
             BitmapSizeOptions.FromEmptyOptions());
         source.Freeze();
         return source;
+    }
+
+    private static ImageSource CreateSystemActionIcon(string actionId)
+    {
+        string normalized = (actionId ?? string.Empty).Trim().ToLowerInvariant();
+        var (accent, glyph) = normalized switch
+        {
+            "sys:recyclebin" => (Color.FromRgb(94, 198, 152), "🗑"),
+            "sys:taskmgr" => (Color.FromRgb(74, 163, 255), "⚡"),
+            "sys:settings" => (Color.FromRgb(136, 152, 248), "⚙"),
+            "sys:screenshot" => (Color.FromRgb(245, 166, 66), "✂"),
+            "sys:mute" => (Color.FromRgb(236, 108, 134), "🔇"),
+            "sys:lock" => (Color.FromRgb(186, 132, 255), "🔒"),
+            "sys:sleep" => (Color.FromRgb(102, 140, 232), "🌙"),
+            _ => (Color.FromRgb(124, 156, 255), "★")
+        };
+
+        return RenderGlyphBadgeIcon(accent, glyph);
+    }
+
+    private static ImageSource CreateWebUrlIcon(string url)
+    {
+        string letter = "🌐";
+        try
+        {
+            if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && !string.IsNullOrWhiteSpace(uri.Host))
+            {
+                string host = uri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase)
+                    ? uri.Host[4..]
+                    : uri.Host;
+                if (host.Length > 0 && char.IsLetterOrDigit(host[0]))
+                    letter = char.ToUpperInvariant(host[0]).ToString();
+            }
+        }
+        catch { }
+
+        return RenderGlyphBadgeIcon(Color.FromRgb(64, 156, 255), letter);
+    }
+
+    private static ImageSource RenderGlyphBadgeIcon(Color accent, string glyph)
+    {
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            var grad = new LinearGradientBrush(
+                Color.FromArgb(245, (byte)Math.Min(255, accent.R + 25), (byte)Math.Min(255, accent.G + 25), (byte)Math.Min(255, accent.B + 25)),
+                Color.FromArgb(235, (byte)(accent.R * 0.65), (byte)(accent.G * 0.65), (byte)(accent.B * 0.65)),
+                new Point(0, 0), new Point(1, 1));
+            var borderPen = new Pen(new SolidColorBrush(Color.FromArgb(140, 255, 255, 255)), 1.5);
+            dc.DrawRoundedRectangle(grad, borderPen, new Rect(4, 4, 56, 56), 14, 14);
+
+            var formatted = new FormattedText(
+                glyph,
+                System.Globalization.CultureInfo.CurrentUICulture,
+                FlowDirection.LeftToRight,
+                new Typeface(new FontFamily("Segoe UI Emoji, Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
+                26,
+                Brushes.White,
+                1.0);
+
+            double x = (64 - formatted.Width) / 2.0;
+            double y = (64 - formatted.Height) / 2.0;
+            dc.DrawText(formatted, new Point(x, y));
+        }
+
+        var rtb = new RenderTargetBitmap(64, 64, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(visual);
+        rtb.Freeze();
+        return rtb;
     }
 
     private static ImageSource CreateFallbackIcon(DockItemKind kind)

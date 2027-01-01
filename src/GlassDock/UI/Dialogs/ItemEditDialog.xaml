@@ -11,7 +11,7 @@
         <TextBlock x:Name="HeaderTitle" Text="配置工具栏快捷项目" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,14"/>
 
         <!-- Target Path -->
-        <TextBlock Text="目标路径（应用 / 工具 / 文件 / 文件夹）" Foreground="#9BA6BE" FontSize="12" Margin="0,0,0,4"/>
+        <TextBlock Text="目标路径（应用 / 工具 / 文件 / 文件夹 / https:// 网址 / sys: 系统动作）" Foreground="#9BA6BE" FontSize="12" Margin="0,0,0,4"/>
         <Grid Margin="0,0,0,6">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
@@ -23,11 +23,12 @@
             <Button Content="选文件夹" Grid.Column="2" Style="{StaticResource FlatButtonStyle}" Margin="6,0,0,0" Click="BrowseFolder_Click"/>
         </Grid>
 
-        <!-- Quick Pickers from PC Installed Apps or Frequent Items -->
-        <StackPanel x:Name="QuickPickersBar" Orientation="Horizontal" Margin="0,0,0,10">
-            <Button x:Name="PickInstalledAppButton" Content="📱 从本机应用列表拉取..." Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="PickInstalledApp_Click"/>
-            <Button x:Name="PickFrequentItemButton" Content="🔥 从最频繁项目选择..." Style="{StaticResource FlatButtonStyle}" Click="PickFrequentItem_Click"/>
-        </StackPanel>
+        <!-- Quick Pickers from PC Installed Apps, Frequent Items, or Built-in System Actions -->
+        <WrapPanel x:Name="QuickPickersBar" Orientation="Horizontal" Margin="0,0,0,10">
+            <Button x:Name="PickInstalledAppButton" Content="📱 从本机应用拉取" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,4" Click="PickInstalledApp_Click"/>
+            <Button x:Name="PickFrequentItemButton" Content="🔥 从常用项选择" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,4" Click="PickFrequentItem_Click"/>
+            <ComboBox x:Name="SystemActionPresetCombo" Width="170" Margin="0,0,0,4" SelectionChanged="SystemActionPresetCombo_SelectionChanged" ToolTip="快速填入内置系统快捷动作"/>
+        </WrapPanel>
 
         <!-- Display Name & Kind -->
         <Grid Margin="0,0,0,10">
@@ -47,6 +48,8 @@
                     <ComboBoxItem Content="文件夹" Tag="Folder"/>
                     <ComboBoxItem Content="文件" Tag="File"/>
                     <ComboBoxItem Content="常用工具" Tag="Tool"/>
+                    <ComboBoxItem Content="网页快捷方式" Tag="WebUrl"/>
+                    <ComboBoxItem Content="系统快捷动作" Tag="SystemAction"/>
                 </ComboBox>
             </StackPanel>
         </Grid>

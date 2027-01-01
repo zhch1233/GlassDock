@@ -44,7 +44,10 @@ public enum DockItemKind
     Application = 0,
     Folder = 1,
     File = 2,
-    Tool = 3
+    Tool = 3,
+    WebUrl = 4,
+    SystemAction = 5,
+    Separator = 6
 }
 
 public enum GlassTheme
@@ -61,23 +64,26 @@ public enum ForegroundWindowState
     ExclusiveFullscreen = 2
 }
 
-/// <summary>
-/// Controls whether an individual dock instance shares the global item list/order
-/// or uses its own customized items and display order.
-/// </summary>
 public enum DockContentMode
 {
     SharedGlobal = 0,
     Custom = 1
 }
 
-/// <summary>
-/// Controls how the user switches between multiple global toolbar item display presets.
-/// </summary>
 public enum PresetSwitchInputMode
 {
     ManualOnly = 0,
     HotkeyOrMouse = 1,
     DockWheel = 2,
     HotkeyAndDockWheel = 3
+}
+
+/// <summary>
+/// Where the integrated System Tray Mirror Widget appears on GlassDock.
+/// </summary>
+public enum DockTrayWidgetPosition
+{
+    End = 0,
+    Start = 1,
+    AfterPinned = 2
 }

@@ -145,6 +145,23 @@ public partial class SettingsWindow : Window
             EdgeOffsetSlider.Value = _draft.EdgeOffsetPx;
             ShowLabelsCheck.IsChecked = _draft.ShowLabels;
             HoverZoomCheck.IsChecked = _draft.EnableHoverZoom;
+            FisheyeWaveCheck.IsChecked = _draft.EnableFisheyeWaveZoom;
+            RunningIndicatorsCheck.IsChecked = _draft.ShowRunningIndicators;
+            ActivateExistingCheck.IsChecked = _draft.ActivateExistingWindowOnClick;
+            Win11AcrylicCheck.IsChecked = _draft.EnableWin11AcrylicBlur;
+
+            // Tray Integration & Native Windows Tray Hiding
+            var tray = _draft.TrayIntegration;
+            ShowTrayWidgetCheck.IsChecked = tray.ShowTrayWidgetOnDock;
+            HideNativeTrayCheck.IsChecked = tray.HideNativeWindowsTray;
+            SelectComboByTag(TrayWidgetPositionCombo, tray.Position.ToString());
+            TrayShowAppsCheck.IsChecked = tray.ShowOverflowAppsButton;
+            TrayShowImeCheck.IsChecked = tray.ShowImeIndicator;
+            TrayShowNetworkCheck.IsChecked = tray.ShowNetworkIcon;
+            TrayShowVolumeCheck.IsChecked = tray.ShowVolumeControl;
+            TrayShowBatteryCheck.IsChecked = tray.ShowBatteryStatus;
+            TrayShowClockCheck.IsChecked = tray.ShowClockAndDate;
+            TrayShowStatsCheck.IsChecked = tray.ShowCpuRamPill;
 
             LoadThemeIntoEditor(_editingTheme);
             RebuildThemeGallery();
@@ -192,7 +209,29 @@ public partial class SettingsWindow : Window
             StartMinimizedCheck.IsChecked = _draft.StartMinimizedToTray;
             RunStartupProfilesOnNormalCheck.IsChecked = _draft.RunStartupProfilesOnNormalLaunch;
             AutoCheckUpdatesCheck.IsChecked = _draft.AutoCheckUpdatesOnStartup;
+
+            // Spotlight Quick Search & Smart Automation
+            EnableQuickSearchCheck.IsChecked = _draft.EnableQuickSearchTrigger;
+            SelectComboByTag(QuickSearchTypeCombo, _draft.QuickSearchTrigger.TriggerType.ToString());
+            QuickSearchTriggerPanel.IsEnabled = _draft.EnableQuickSearchTrigger;
+            QuickSearchSummaryText.Text = _draft.QuickSearchTrigger.GetDisplayText();
+
+            AutoGameModeCheck.IsChecked = _draft.EnableAutoGameMode;
+            AutoGameFullscreenCheck.IsChecked = _draft.AutoGameModeOnExclusiveFullscreen;
+            AutoGameFullscreenCheck.IsEnabled = _draft.EnableAutoGameMode;
+            AutoGameProcessesBox.Text = string.Join(", ", _draft.AutoGameModeProcesses);
+            AutoGameProcessesBox.IsEnabled = _draft.EnableAutoGameMode;
+
+            ContextAutoPresetCheck.IsChecked = _draft.EnableContextAutoPreset;
+            RefreshContextRulesUi();
+
+            // Storage mode badge (Portable vs Standard)
+            StorageModeText.Text = _controller.SettingsService.IsPortableMode
+                ? $"当前存储模式：绿色便携模式 ({_controller.SettingsService.SettingsDirectory})"
+                : $"当前存储模式：标准用户目录 ({_controller.SettingsService.SettingsDirectory}) · 在程序同目录新建 portable.flag 即可开启便携模式";
+
             RebuildStartupProfilesChecklist();
+            UpdateTriggerConflictBanner();
 
             UpdateSliderLabels();
 
@@ -562,6 +601,34 @@ public partial class SettingsWindow : Window
 
         _draft.ShowLabels = ShowLabelsCheck.IsChecked == true;
         _draft.EnableHoverZoom = HoverZoomCheck.IsChecked == true;
+        _draft.EnableFisheyeWaveZoom = FisheyeWaveCheck.IsChecked == true;
+        _draft.ShowRunningIndicators = RunningIndicatorsCheck.IsChecked == true;
+        _draft.ActivateExistingWindowOnClick = ActivateExistingCheck.IsChecked == true;
+        _draft.EnableWin11AcrylicBlur = Win11AcrylicCheck.IsChecked == true;
+
+        // Tray Integration & Native Tray Hide
+        _draft.TrayIntegration.ShowTrayWidgetOnDock = ShowTrayWidgetCheck.IsChecked == true;
+        _draft.TrayIntegration.HideNativeWindowsTray = HideNativeTrayCheck.IsChecked == true;
+        if (TrayWidgetPositionCombo.SelectedItem is ComboBoxItem tp &&
+            Enum.TryParse<DockTrayWidgetPosition>(tp.Tag?.ToString(), out var trayPos))
+        {
+            _draft.TrayIntegration.Position = trayPos;
+        }
+        _draft.TrayIntegration.ShowOverflowAppsButton = TrayShowAppsCheck.IsChecked == true;
+        _draft.TrayIntegration.ShowImeIndicator = TrayShowImeCheck.IsChecked == true;
+        _draft.TrayIntegration.ShowNetworkIcon = TrayShowNetworkCheck.IsChecked == true;
+        _draft.TrayIntegration.ShowVolumeControl = TrayShowVolumeCheck.IsChecked == true;
+        _draft.TrayIntegration.ShowBatteryStatus = TrayShowBatteryCheck.IsChecked == true;
+        _draft.TrayIntegration.ShowClockAndDate = TrayShowClockCheck.IsChecked == true;
+        _draft.TrayIntegration.ShowCpuRamPill = TrayShowStatsCheck.IsChecked == true;
+
+        // Smart Automation
+        _draft.EnableQuickSearchTrigger = EnableQuickSearchCheck.IsChecked == true;
+        _draft.EnableAutoGameMode = AutoGameModeCheck.IsChecked == true;
+        _draft.AutoGameModeOnExclusiveFullscreen = AutoGameFullscreenCheck.IsChecked == true;
+        AutoGameFullscreenCheck.IsEnabled = _draft.EnableAutoGameMode;
+        AutoGameProcessesBox.IsEnabled = _draft.EnableAutoGameMode;
+        _draft.EnableContextAutoPreset = ContextAutoPresetCheck.IsChecked == true;
 
         _draft.EnableMultiDock = EnableMultiDockCheck.IsChecked == true;
 
@@ -613,6 +680,7 @@ public partial class SettingsWindow : Window
         UpdateVisualScreenMap();
         UpdateLiveDockPreview();
         UpdateTriggerPanelsVisibility();
+        UpdateTriggerConflictBanner();
 
         _controller.ApplyUpdatedSettings(_draft.Clone(), persist);
         if (persist)
@@ -1223,6 +1291,7 @@ public partial class SettingsWindow : Window
             GlobalPresetCombo.ItemsSource = _draft.GlobalItemSets;
             GlobalPresetCombo.SelectedItem = active;
             GlobalPresetNameBox.Text = active.Name;
+            RefreshContextRulesUi();
         }
         finally
         {
@@ -1394,6 +1463,16 @@ public partial class SettingsWindow : Window
             RefreshGlobalItemsGrid();
             ApplyDraftLive();
         }
+    }
+
+    private void GlobalItemAddSeparator_Click(object sender, RoutedEventArgs e)
+    {
+        var sep = DockItem.CreateSeparator();
+        sep.Order = _draft.PinnedItems.Count;
+        _draft.PinnedItems.Add(sep);
+        RefreshGlobalItemsGrid();
+        ApplyDraftLive();
+        SaveStatusText.Text = "✓ 已添加分隔线（可上下移动位置）";
     }
 
     private void GlobalItemPickApps_Click(object sender, RoutedEventArgs e)
@@ -1699,6 +1778,43 @@ public partial class SettingsWindow : Window
 
     private void ProfilePickFrequentItems_Click(object sender, RoutedEventArgs e) =>
         AddPickedItemsToSelectedProfile(PickerInitialTab.FrequentItems);
+
+    private void ProfileCaptureLayout_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedProfile is null) return;
+        var captured = _controller.WindowLayoutCapture.CaptureCurrentDesktopLayout();
+        if (captured.Count == 0)
+        {
+            MessageBox.Show(this, "未检测到可捕获的可见桌面应用程序窗口，请先打开需要记录布局的应用窗口。",
+                "捕获窗口布局", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var res = MessageBox.Show(
+            this,
+            $"已检测到 {captured.Count} 个可见应用窗口及其位置、尺寸与悬浮层级。\n\n点击【是】覆盖当前方案列表，点击【否】追加到当前方案末尾。",
+            "确认导入桌面窗口布局",
+            MessageBoxButton.YesNoCancel,
+            MessageBoxImage.Question);
+
+        if (res == MessageBoxResult.Cancel) return;
+        if (res == MessageBoxResult.Yes)
+        {
+            SelectedProfile.Items.Clear();
+        }
+
+        int baseOrder = SelectedProfile.Items.Count;
+        foreach (var item in captured)
+        {
+            item.LaunchOrder = ++baseOrder;
+            SelectedProfile.Items.Add(item);
+        }
+
+        RefreshProfileItemsGrid();
+        RebuildStartupProfilesChecklist();
+        ApplyDraftLive();
+        SaveStatusText.Text = $"✓ 已捕获 {captured.Count} 个窗口布局到方案“{SelectedProfile.Name}”";
+    }
 
     private void AddPickedItemsToSelectedProfile(PickerInitialTab initialTab)
     {
@@ -2068,6 +2184,208 @@ public partial class SettingsWindow : Window
 
     private void OpenGitHubRepo_Click(object sender, RoutedEventArgs e) => OpenUrl(UpdateService.RepoWebUrl);
     private void OpenGitHubReleases_Click(object sender, RoutedEventArgs e) => OpenUrl($"{UpdateService.RepoWebUrl}/releases");
+
+    // ==================== V2.0.0: TRAY, SPOTLIGHT, AUTOMATION & BACKUP HANDLERS ====================
+    private void HideNativeTrayCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingUi || !IsLoaded) return;
+        if (HideNativeTrayCheck.IsChecked == true && ShowTrayWidgetCheck.IsChecked != true)
+        {
+            bool prev = _isLoadingUi;
+            _isLoadingUi = true;
+            ShowTrayWidgetCheck.IsChecked = true;
+            _isLoadingUi = prev;
+        }
+        ApplyDraftLive();
+    }
+
+    private void RestoreNativeTrayBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _controller.RestoreNativeTrayImmediately();
+        bool prev = _isLoadingUi;
+        _isLoadingUi = true;
+        HideNativeTrayCheck.IsChecked = false;
+        _draft.TrayIntegration.HideNativeWindowsTray = false;
+        _isLoadingUi = prev;
+        SaveStatusText.Text = "✓ 已恢复 Windows 原生托盘显示";
+    }
+
+    private void UpdateTriggerConflictBanner()
+    {
+        var conflicts = TriggerConflictDetector.FindConflicts(_draft);
+        if (conflicts.Count == 0)
+        {
+            TriggerConflictBanner.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        TriggerConflictBanner.Visibility = Visibility.Visible;
+        TriggerConflictText.Text = "⚠ 检测到触发器按键冲突：\n" +
+            string.Join("\n", conflicts.Select(c => $"• 【{c.FirstName}】与【{c.SecondName}】使用了相同的触发键 ({c.TriggerDisplay})"));
+    }
+
+    private void QuickSearchTriggerSetting_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingUi || !IsLoaded) return;
+        _draft.EnableQuickSearchTrigger = EnableQuickSearchCheck.IsChecked == true;
+        QuickSearchTriggerPanel.IsEnabled = _draft.EnableQuickSearchTrigger;
+        ApplyDraftLive();
+    }
+
+    private void QuickSearchType_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isLoadingUi || !IsLoaded) return;
+        if (QuickSearchTypeCombo.SelectedItem is ComboBoxItem ci &&
+            Enum.TryParse<ActiveTriggerType>(ci.Tag?.ToString(), out var type))
+        {
+            _draft.QuickSearchTrigger.TriggerType = type;
+            QuickSearchSummaryText.Text = _draft.QuickSearchTrigger.GetDisplayText();
+            ApplyDraftLive();
+        }
+    }
+
+    private void CaptureQuickSearchHotkey_Click(object sender, RoutedEventArgs e)
+    {
+        _controller.TriggerService.SuspendForCapture(true);
+        try
+        {
+            var dlg = new HotkeyCaptureDialog(_draft.QuickSearchTrigger.TriggerType) { Owner = this };
+            if (dlg.ShowDialog() == true)
+            {
+                _draft.QuickSearchTrigger.VirtualKeyCode = dlg.CapturedVirtualKey;
+                _draft.QuickSearchTrigger.RequireCtrl = dlg.CapturedCtrl;
+                _draft.QuickSearchTrigger.RequireAlt = dlg.CapturedAlt;
+                _draft.QuickSearchTrigger.RequireShift = dlg.CapturedShift;
+                _draft.QuickSearchTrigger.RequireWin = dlg.CapturedWin;
+                QuickSearchSummaryText.Text = _draft.QuickSearchTrigger.GetDisplayText();
+                ApplyDraftLive();
+            }
+        }
+        finally
+        {
+            _controller.TriggerService.SuspendForCapture(false);
+        }
+    }
+
+    private void OpenQuickSearchNow_Click(object sender, RoutedEventArgs e)
+    {
+        _controller.OpenQuickSearch();
+    }
+
+    private void AutoGameProcessesBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingUi || !IsLoaded) return;
+        var parsed = AutoGameProcessesBox.Text
+            .Split([',', '，', ';', '；', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(AutoModeAndContextEvaluator.NormalizeProcessToken)
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        _draft.AutoGameModeProcesses = parsed;
+        AutoGameProcessesBox.Text = string.Join(", ", parsed);
+        ApplyDraftLive();
+    }
+
+    private void RefreshContextRulesUi()
+    {
+        NewContextPresetCombo.ItemsSource = null;
+        NewContextPresetCombo.ItemsSource = _draft.GlobalItemSets;
+        if (_draft.GlobalItemSets.Count > 0 && NewContextPresetCombo.SelectedIndex < 0)
+            NewContextPresetCombo.SelectedIndex = 0;
+
+        foreach (var rule in _draft.ContextPresetRules)
+        {
+            var preset = _draft.GlobalItemSets.FirstOrDefault(p => p.Id.Equals(rule.TargetPresetId, StringComparison.OrdinalIgnoreCase));
+            if (preset is not null) rule.PresetNameSnapshot = preset.Name;
+        }
+        ContextRulesList.ItemsSource = null;
+        ContextRulesList.ItemsSource = _draft.ContextPresetRules;
+    }
+
+    private void AddContextRule_Click(object sender, RoutedEventArgs e)
+    {
+        string proc = AutoModeAndContextEvaluator.NormalizeProcessToken(NewContextProcBox.Text);
+        if (string.IsNullOrWhiteSpace(proc))
+        {
+            MessageBox.Show(this, "请先输入前台软件进程名（如 Code、Photoshop、Premiere）。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (NewContextPresetCombo.SelectedItem is not GlobalItemPreset preset)
+        {
+            MessageBox.Show(this, "请先选择要自动切换到的全局项目方案。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        _draft.ContextPresetRules.RemoveAll(r => r.ProcessName.Equals(proc, StringComparison.OrdinalIgnoreCase));
+        _draft.ContextPresetRules.Add(new ContextPresetRule
+        {
+            ProcessName = proc,
+            TargetPresetId = preset.Id,
+            PresetNameSnapshot = preset.Name,
+            IsEnabled = true
+        });
+        NewContextProcBox.Text = string.Empty;
+        RefreshContextRulesUi();
+        ApplyDraftLive();
+    }
+
+    private void DeleteContextRule_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string ruleId)
+        {
+            _draft.ContextPresetRules.RemoveAll(r => r.Id.Equals(ruleId, StringComparison.OrdinalIgnoreCase));
+            RefreshContextRulesUi();
+            ApplyDraftLive();
+        }
+    }
+
+    private void ExportBackup_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new SaveFileDialog
+        {
+            Title = "导出 GlassDock 全部配置备份",
+            Filter = "GlassDock 配置备份 (*.json)|*.json",
+            FileName = $"GlassDock-Backup-{DateTime.Now:yyyyMMdd}.json"
+        };
+        if (dlg.ShowDialog(this) == true)
+        {
+            try
+            {
+                _controller.SettingsService.ExportBackup(_draft, dlg.FileName);
+                SaveStatusText.Text = "✓ 已导出配置备份";
+                MessageBox.Show(this, $"已成功导出全部配置至：\n{dlg.FileName}", "备份成功", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, $"导出失败：{ex.Message}", "错误", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+    }
+
+    private void ImportBackup_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "导入 GlassDock 配置备份",
+            Filter = "GlassDock 配置备份 (*.json)|*.json"
+        };
+        if (dlg.ShowDialog(this) == true)
+        {
+            var imported = _controller.SettingsService.ImportBackup(dlg.FileName);
+            if (imported is null)
+            {
+                MessageBox.Show(this, "配置文件无效或超过大小限制，导入已取消。", "导入失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            _draft = imported;
+            _editingTheme = _controller.ThemeService.ResolveActiveTheme(_draft);
+            LoadDraftIntoUi();
+            _controller.ApplyUpdatedSettings(_draft.Clone(), persist: true);
+            SaveStatusText.Text = "✓ 已导入并应用配置备份";
+            MessageBox.Show(this, "已成功导入全部配置并即时生效！", "导入成功", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+    }
 
     private static void OpenUrl(string url)
     {

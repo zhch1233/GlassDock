@@ -28,6 +28,7 @@ public partial class ItemEditDialog : Window
         ProfileOptionsCard.Visibility = Visibility.Collapsed;
 
         var item = existing?.Clone() ?? new DockItem();
+        PopulateSystemActionPresets();
         PopulateBase(item.Name, item.TargetPath, item.Arguments, item.WorkingDirectory, item.Kind);
         CustomIconBox.Text = item.CustomIconPath;
         ResultDockItem = item;
@@ -52,6 +53,7 @@ public partial class ItemEditDialog : Window
             DelayAfterMs = 350
         };
 
+        PopulateSystemActionPresets();
         PopulateBase(item.Name, item.TargetPath, item.Arguments, item.WorkingDirectory, item.Kind);
         LaunchOrderBox.Text = item.LaunchOrder.ToString();
         FloatingPriorityBox.Text = item.FloatingPriority.ToString();
@@ -60,6 +62,40 @@ public partial class ItemEditDialog : Window
         ResultProfileItem = item;
 
         SourceInitialized += (_, _) => WindowBackdropHelper.ApplyModernSettingsBackdrop(this);
+    }
+
+    private void PopulateSystemActionPresets()
+    {
+        SystemActionPresetCombo.Items.Clear();
+        SystemActionPresetCombo.Items.Add(new ComboBoxItem { Content = "⚡ 插入系统快捷动作...", Tag = "" });
+        foreach (var (id, name, desc) in ItemLauncherService.BuiltInSystemActions)
+        {
+            SystemActionPresetCombo.Items.Add(new ComboBoxItem
+            {
+                Content = $"{name} ({id})",
+                Tag = id,
+                ToolTip = desc
+            });
+        }
+        SystemActionPresetCombo.SelectedIndex = 0;
+    }
+
+    private void SystemActionPresetCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        if (SystemActionPresetCombo.SelectedItem is ComboBoxItem ci &&
+            ci.Tag is string actionId &&
+            !string.IsNullOrWhiteSpace(actionId))
+        {
+            var found = ItemLauncherService.BuiltInSystemActions.FirstOrDefault(a => a.Id == actionId);
+            if (!string.IsNullOrWhiteSpace(found.Id))
+            {
+                TargetPathBox.Text = found.Id;
+                NameBox.Text = found.Name;
+                SelectKind(DockItemKind.SystemAction);
+            }
+            SystemActionPresetCombo.SelectedIndex = 0;
+        }
     }
 
     private void PopulateBase(string name, string target, string args, string workDir, DockItemKind kind)

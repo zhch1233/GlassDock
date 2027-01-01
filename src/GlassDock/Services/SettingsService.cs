@@ -21,13 +21,62 @@ public sealed class SettingsService
 
     public string SettingsDirectory { get; }
     public string SettingsFilePath { get; }
+    public bool IsPortableMode { get; }
 
     public SettingsService(string? customDirectory = null)
     {
-        SettingsDirectory = string.IsNullOrWhiteSpace(customDirectory)
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GlassDock")
-            : customDirectory;
+        if (!string.IsNullOrWhiteSpace(customDirectory))
+        {
+            SettingsDirectory = customDirectory;
+            IsPortableMode = false;
+        }
+        else
+        {
+            string? exeDir = Path.GetDirectoryName(Environment.ProcessPath);
+            if (!string.IsNullOrWhiteSpace(exeDir) &&
+                (File.Exists(Path.Combine(exeDir, "portable.flag")) || File.Exists(Path.Combine(exeDir, "portable.txt"))))
+            {
+                SettingsDirectory = Path.Combine(exeDir, "GlassDockData");
+                IsPortableMode = true;
+            }
+            else
+            {
+                SettingsDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GlassDock");
+                IsPortableMode = false;
+            }
+        }
+
         SettingsFilePath = Path.Combine(SettingsDirectory, "settings.json");
+    }
+
+    public void ExportBackup(AppSettings settings, string destinationFilePath)
+    {
+        settings.Normalize();
+        string json = JsonSerializer.Serialize(settings, JsonOptions);
+        File.WriteAllText(destinationFilePath, json);
+    }
+
+    public AppSettings? ImportBackup(string sourceFilePath)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(sourceFilePath) || !File.Exists(sourceFilePath))
+                return null;
+
+            var fi = new FileInfo(sourceFilePath);
+            if (fi.Length > 2 * 1024 * 1024)
+                return null;
+
+            string json = File.ReadAllText(sourceFilePath);
+            var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
+            if (loaded is null) return null;
+            loaded.Normalize();
+            return loaded;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public AppSettings Load()

@@ -1,20 +1,23 @@
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 using GlassDock.Models;
 using GlassDock.Native;
 using GlassDock.UI;
+using GlassDock.UI.Dialogs;
 using Microsoft.Win32;
 
 namespace GlassDock.Services;
 
 /// <summary>
 /// Central application orchestrator managing single/multi-dock windows, adaptive cursor-edge summoning,
-/// Work/Game Mode transitions, fullscreen Z-order enforcement, frequent items, profiles, and system tray.
+/// Work/Game Mode transitions (manual + Auto Game Mode), Context-Aware Auto-Preset switching,
+/// Native Windows System Tray integration, Spotlight Quick Search, running process indicators,
+/// frequent items, launch profiles with window layout capture/restore, and system tray.
 /// </summary>
 public sealed class DockController : IDisposable
 {
-    private readonly SettingsService _settingsService;
     private readonly IconService _iconService;
     private readonly FullscreenDetector _fullscreenDetector;
     private readonly EdgeHoverService _edgeHoverService;
@@ -22,16 +25,26 @@ public sealed class DockController : IDisposable
     private readonly ProfileLauncherService _profileLauncher;
     private readonly DispatcherTimer _foregroundPolicyTimer;
     private readonly DispatcherTimer _frequentRefreshTimer;
+    private readonly DispatcherTimer _trayTelemetryTimer;
+    private readonly DispatcherTimer _automationTimer;
 
     private readonly Dictionary<string, DockWindow> _dockWindows = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _runningProfiles = new(StringComparer.OrdinalIgnoreCase);
     private SettingsWindow? _settingsWindow;
+    private QuickSearchWindow? _quickSearchWindow;
+    private TrayAppsPopupWindow? _trayAppsPopup;
     private List<FrequentItem> _cachedFrequentItems = [];
+    private List<InstalledAppInfo> _cachedInstalledApps = [];
+    private HashSet<string> _cachedRunningProcesses = new(StringComparer.OrdinalIgnoreCase);
     private bool _activeSummonPersisting;
+    private bool _autoEnteredGameMode;
+    private string? _lastContextProcessName;
+    private int _trayTelemetryTicks;
     private bool _disposed;
 
     public AppSettings CurrentSettings { get; private set; }
     public bool IsDisposed => _disposed;
+    public SettingsService SettingsService { get; }
     public ThemeService ThemeService { get; }
     public UpdateService UpdateService { get; }
     public GlobalTriggerService TriggerService { get; }
@@ -40,6 +53,10 @@ public sealed class DockController : IDisposable
     public InstalledAppsScannerService InstalledAppsService { get; }
     public FrequentItemsService FrequentItemsService { get; }
     public ItemLauncherService LauncherService { get; }
+    public NativeTrayControlService NativeTrayControl { get; }
+    public SystemTrayStatusService SystemTrayStatus { get; }
+    public RunningProcessTrackerService RunningProcessTracker { get; }
+    public WindowLayoutCaptureService WindowLayoutCapture { get; }
 
     public bool IsAlwaysVisible =>
         CurrentSettings.AlwaysShowDock || CurrentSettings.SummonMode == SummonMode.AlwaysVisible;
@@ -48,8 +65,8 @@ public sealed class DockController : IDisposable
 
     public DockController()
     {
-        _settingsService = new SettingsService();
-        ThemeService = new ThemeService();
+        SettingsService = new SettingsService();
+        ThemeService = new ThemeService(Path.Combine(SettingsService.SettingsDirectory, "themes"));
         UpdateService = new UpdateService();
         _iconService = new IconService();
         _fullscreenDetector = new FullscreenDetector();
@@ -59,11 +76,15 @@ public sealed class DockController : IDisposable
         AutoStartService = new AutoStartService();
         StartupScannerService = new StartupScannerService();
         InstalledAppsService = new InstalledAppsScannerService();
-        FrequentItemsService = new FrequentItemsService();
-        LauncherService = new ItemLauncherService(FrequentItemsService);
+        FrequentItemsService = new FrequentItemsService(SettingsService.SettingsDirectory);
+        NativeTrayControl = new NativeTrayControlService();
+        SystemTrayStatus = new SystemTrayStatusService();
+        RunningProcessTracker = new RunningProcessTrackerService();
+        WindowLayoutCapture = new WindowLayoutCaptureService();
+        LauncherService = new ItemLauncherService(FrequentItemsService, SystemTrayStatus);
         _profileLauncher = new ProfileLauncherService(LauncherService);
 
-        CurrentSettings = _settingsService.Load();
+        CurrentSettings = SettingsService.Load();
 
         _foregroundPolicyTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
@@ -76,6 +97,18 @@ public sealed class DockController : IDisposable
             Interval = TimeSpan.FromMinutes(3)
         };
         _frequentRefreshTimer.Tick += async (_, _) => await RefreshFrequentItemsAsync();
+
+        _trayTelemetryTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromSeconds(1)
+        };
+        _trayTelemetryTimer.Tick += TrayTelemetryTimer_Tick;
+
+        _automationTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(1500)
+        };
+        _automationTimer.Tick += AutomationTimer_Tick;
 
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         WireEvents();
@@ -91,6 +124,7 @@ public sealed class DockController : IDisposable
             {
                 win.RepositionToActiveEdge();
             }
+            NativeTrayControl.RefreshIfHidden();
         });
     }
 
@@ -109,6 +143,11 @@ public sealed class DockController : IDisposable
         TriggerService.PresetSwitchTriggerActivated += () =>
         {
             Application.Current?.Dispatcher.BeginInvoke(() => CycleGlobalItemPreset(step: 1, invokedFromTrigger: true));
+        };
+
+        TriggerService.QuickSearchTriggerActivated += () =>
+        {
+            Application.Current?.Dispatcher.BeginInvoke(OpenQuickSearch);
         };
 
         _edgeHoverService.ConfiguredDockEdgeHovered += dockId =>
@@ -143,7 +182,7 @@ public sealed class DockController : IDisposable
 
         _trayService.SwitchModeRequested += mode =>
         {
-            Application.Current?.Dispatcher.BeginInvoke(() => SwitchMode(mode));
+            Application.Current?.Dispatcher.BeginInvoke(() => SwitchMode(mode, isAutomatic: false));
         };
 
         _trayService.SwitchGlobalPresetRequested += presetId =>
@@ -171,6 +210,14 @@ public sealed class DockController : IDisposable
         await RefreshFrequentItemsAsync();
         RebuildAndConfigureAllDocks();
         ApplyRuntimeServices();
+        RefreshTrayTelemetryOnce();
+
+        // Warm installed apps cache in background for fast Spotlight Quick Search
+        _ = Task.Run(() =>
+        {
+            try { _cachedInstalledApps = InstalledAppsService.Scan(); }
+            catch { }
+        });
 
         if (!skipFirstRunPrompt && !startedViaAutostart && !CurrentSettings.HasPromptedAutoStart)
         {
@@ -190,16 +237,186 @@ public sealed class DockController : IDisposable
             }
         }
 
-        // Automatically run user-selected startup work profiles if launched at Windows logon (or configured for every launch)
         if (startedViaAutostart || CurrentSettings.RunStartupProfilesOnNormalLaunch)
         {
             _ = ExecuteAutoStartupProfilesAsync();
         }
 
-        // Silent background update check against GitHub latest release (notifies only, never forces update)
         if (CurrentSettings.AutoCheckUpdatesOnStartup)
         {
             _ = CheckUpdatesSilentlyAsync();
+        }
+    }
+
+    public void RestoreNativeTrayImmediately()
+    {
+        NativeTrayControl.RestoreNativeTray();
+        if (CurrentSettings.TrayIntegration.HideNativeWindowsTray)
+        {
+            CurrentSettings.TrayIntegration.HideNativeWindowsTray = false;
+            SettingsService.Save(CurrentSettings);
+            _settingsWindow?.SyncExternalSettings(CurrentSettings);
+        }
+    }
+
+    public void OpenQuickSearch()
+    {
+        if (_disposed || CurrentSettings.Mode == AppMode.Game)
+            return;
+
+        if (_quickSearchWindow is null)
+        {
+            _quickSearchWindow = new QuickSearchWindow();
+        }
+
+        if (_quickSearchWindow.IsVisible)
+        {
+            _quickSearchWindow.Dismiss();
+            return;
+        }
+
+        var entries = BuildQuickSearchEntries();
+        _quickSearchWindow.OpenWithEntries(entries);
+    }
+
+    private List<QuickSearchEntry> BuildQuickSearchEntries()
+    {
+        var entries = new List<QuickSearchEntry>();
+        var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // 1. Active Pinned Items
+        foreach (var item in CurrentSettings.PinnedItems.Where(i => !i.IsSeparator))
+        {
+            var captured = item;
+            seenPaths.Add(captured.TargetPath);
+            entries.Add(new QuickSearchEntry(
+                captured.Name,
+                captured.TargetPath,
+                "工具栏项目",
+                _iconService.GetIcon(captured.TargetPath, captured.Kind, captured.CustomIconPath),
+                Priority: 1,
+                Execute: () => LaunchDockItem(captured, forceNewInstance: false)));
+        }
+
+        // 2. Launch Profiles
+        foreach (var profile in CurrentSettings.LaunchProfiles)
+        {
+            string pid = profile.Id;
+            entries.Add(new QuickSearchEntry(
+                profile.Name,
+                $"一键有序启动 {profile.Items.Count} 个项目 · {profile.Description}",
+                "启动方案",
+                _iconService.GetIcon("sys:taskmgr", DockItemKind.SystemAction),
+                Priority: 2,
+                Execute: () => _ = RunProfileByIdAsync(pid)));
+        }
+
+        // 3. Global Display Presets
+        if (CurrentSettings.GlobalItemSets.Count > 1)
+        {
+            foreach (var preset in CurrentSettings.GlobalItemSets)
+            {
+                string pid = preset.Id;
+                entries.Add(new QuickSearchEntry(
+                    $"切换到方案：{preset.Name}",
+                    $"包含 {preset.Items.Count} 个快捷项目",
+                    "项目方案",
+                    _iconService.GetIcon("sys:settings", DockItemKind.SystemAction),
+                    Priority: 3,
+                    Execute: () => SwitchGlobalItemPreset(pid)));
+            }
+        }
+
+        // 4. Frequent Items
+        foreach (var freq in _cachedFrequentItems)
+        {
+            if (!seenPaths.Add(freq.TargetPath)) continue;
+            var captured = freq;
+            entries.Add(new QuickSearchEntry(
+                captured.Name,
+                $"{captured.Source} · {captured.TargetPath}",
+                "常用推荐",
+                _iconService.GetIcon(captured.TargetPath, captured.Kind),
+                Priority: 4,
+                Execute: () =>
+                {
+                    var (_, proc, _) = LauncherService.Launch(captured.Name, captured.TargetPath, kind: captured.Kind);
+                    proc?.Dispose();
+                    _ = RefreshFrequentItemsAsync();
+                }));
+        }
+
+        // 5. Built-in System Actions
+        foreach (var (id, name, desc) in ItemLauncherService.BuiltInSystemActions)
+        {
+            string actionId = id;
+            string actionName = name;
+            entries.Add(new QuickSearchEntry(
+                actionName,
+                desc,
+                "系统动作",
+                _iconService.GetIcon(actionId, DockItemKind.SystemAction),
+                Priority: 5,
+                Execute: () =>
+                {
+                    var (_, proc, _) = LauncherService.Launch(actionName, actionId, kind: DockItemKind.SystemAction);
+                    proc?.Dispose();
+                }));
+        }
+
+        // 6. Cached Installed Apps on PC
+        foreach (var app in _cachedInstalledApps.Take(120))
+        {
+            if (string.IsNullOrWhiteSpace(app.TargetPath) || !seenPaths.Add(app.TargetPath))
+                continue;
+            var captured = app;
+            entries.Add(new QuickSearchEntry(
+                captured.Name,
+                captured.TargetPath,
+                "本机应用",
+                _iconService.GetIcon(captured.TargetPath, DockItemKind.Application),
+                Priority: 6,
+                Execute: () =>
+                {
+                    var (_, proc, _) = LauncherService.Launch(captured.Name, captured.TargetPath, captured.Arguments, captured.WorkingDirectory, DockItemKind.Application);
+                    proc?.Dispose();
+                }));
+        }
+
+        return entries;
+    }
+
+    private void OpenTrayAppsDrawer(Point screenAnchorDip)
+    {
+        if (_disposed) return;
+
+        if (_trayAppsPopup is null)
+        {
+            _trayAppsPopup = new TrayAppsPopupWindow(
+                _iconService,
+                onAppClicked: ActivateTrayApp,
+                onRestoreNativeTray: RestoreNativeTrayImmediately);
+        }
+
+        if (_trayAppsPopup.IsVisible)
+        {
+            _trayAppsPopup.Dismiss();
+            return;
+        }
+
+        var activeApps = SystemTrayStatus.RefreshActiveTrayAppsNow();
+        _trayAppsPopup.ShowNearAnchor(activeApps, screenAnchorDip, NativeTrayControl.IsNativeTrayHidden);
+    }
+
+    private void ActivateTrayApp(ActiveTrayAppInfo app)
+    {
+        if (RunningProcessTracker.TryActivateByProcessId(app.ProcessId, app.ExecutablePath))
+            return;
+
+        if (!string.IsNullOrWhiteSpace(app.ExecutablePath) && File.Exists(app.ExecutablePath))
+        {
+            var (_, proc, _) = LauncherService.Launch(app.Name, app.ExecutablePath, kind: DockItemKind.Application);
+            proc?.Dispose();
         }
     }
 
@@ -229,20 +446,20 @@ public sealed class DockController : IDisposable
     {
         try
         {
-            var dlg = new UI.Dialogs.FirstRunAutoStartDialog();
+            var dlg = new FirstRunAutoStartDialog();
             bool? res = dlg.ShowDialog();
             bool allow = res == true && dlg.AllowAutoStart;
 
             CurrentSettings.HasPromptedAutoStart = true;
             CurrentSettings.AutoStartWithWindows = allow;
-            _settingsService.Save(CurrentSettings);
+            SettingsService.Save(CurrentSettings);
             AutoStartService.SetEnabled(allow);
             _settingsWindow?.SyncExternalSettings(CurrentSettings);
         }
         catch
         {
             CurrentSettings.HasPromptedAutoStart = true;
-            _settingsService.Save(CurrentSettings);
+            SettingsService.Save(CurrentSettings);
         }
     }
 
@@ -276,6 +493,9 @@ public sealed class DockController : IDisposable
     public void SwitchGlobalItemPreset(string presetId)
     {
         if (_disposed) return;
+        if (CurrentSettings.ActiveGlobalItemSetId.Equals(presetId, StringComparison.OrdinalIgnoreCase))
+            return;
+
         var switched = CurrentSettings.SwitchToGlobalItemPreset(presetId);
         if (switched is null) return;
 
@@ -283,9 +503,6 @@ public sealed class DockController : IDisposable
         _settingsWindow?.SyncExternalSettings(CurrentSettings);
     }
 
-    /// <summary>
-    /// Pure policy helper deciding whether global display preset switching is permitted in the current state.
-    /// </summary>
     public static bool CanSwitchPresetNow(AppSettings settings, bool anyDockCurrentlyVisible, bool invokedFromTrigger)
     {
         if (settings.Mode == AppMode.Game)
@@ -368,11 +585,12 @@ public sealed class DockController : IDisposable
 
         if (persist)
         {
-            _settingsService.Save(CurrentSettings);
+            SettingsService.Save(CurrentSettings);
         }
 
         RebuildAndConfigureAllDocks();
         ApplyRuntimeServices();
+        RefreshTrayTelemetryOnce();
 
         if (CurrentSettings.Mode == AppMode.Game)
         {
@@ -384,11 +602,20 @@ public sealed class DockController : IDisposable
         }
     }
 
-    public void SwitchMode(AppMode mode)
+    public void SwitchMode(AppMode mode, bool isAutomatic = false)
     {
         if (_disposed || CurrentSettings.Mode == mode) return;
         CurrentSettings.Mode = mode;
-        _settingsService.Save(CurrentSettings);
+
+        if (!isAutomatic)
+        {
+            _autoEnteredGameMode = false;
+            SettingsService.Save(CurrentSettings);
+        }
+        else
+        {
+            _autoEnteredGameMode = (mode == AppMode.Game);
+        }
 
         ApplyRuntimeServices();
         _settingsWindow?.SyncExternalModeChange(mode);
@@ -397,12 +624,18 @@ public sealed class DockController : IDisposable
         {
             _activeSummonPersisting = false;
             HideAllDocksImmediate();
-            _trayService.ShowBalloon("GlassDock 已切换至游戏模式", "所有工具栏已静默隐藏在托盘，不会以任何方式自由唤出。");
+            _quickSearchWindow?.Dismiss();
+            _trayAppsPopup?.Dismiss();
+            _trayService.ShowBalloon(
+                isAutomatic ? "自动游戏模式已生效" : "GlassDock 已切换至游戏模式",
+                "所有工具栏已静默隐藏在托盘，原生任务栏托盘已自动恢复。");
         }
         else
         {
-            ShowAllDocksIfAllowed(wasExplicitlySummoned: true);
-            _trayService.ShowBalloon("GlassDock 已切换至工作模式", "工具栏悬浮与唤出功能已恢复。");
+            ShowAllDocksIfAllowed(wasExplicitlySummoned: !isAutomatic);
+            _trayService.ShowBalloon(
+                isAutomatic ? "游戏已退出 · 自动恢复工作模式" : "GlassDock 已切换至工作模式",
+                "工具栏悬浮与唤出功能已恢复。");
         }
     }
 
@@ -481,6 +714,7 @@ public sealed class DockController : IDisposable
                 if (effective.TryGetValue(id, out var cfg))
                 {
                     win.Configure(CurrentSettings, cfg, _cachedFrequentItems, resolvedTheme);
+                    win.UpdateRunningProcesses(_cachedRunningProcesses);
                 }
             }
         });
@@ -513,19 +747,145 @@ public sealed class DockController : IDisposable
         _edgeHoverService.ApplySettings(CurrentSettings);
         _trayService.RefreshMenu(CurrentSettings);
 
+        // Native Windows Tray visibility synchronization (always restored in Game Mode!)
+        bool shouldHideNativeTray =
+            CurrentSettings.Mode == AppMode.Work &&
+            CurrentSettings.TrayIntegration.HideNativeWindowsTray;
+        NativeTrayControl.SetNativeTrayHidden(shouldHideNativeTray);
+
         if (CurrentSettings.Mode == AppMode.Game)
         {
             _foregroundPolicyTimer.Stop();
             _frequentRefreshTimer.Stop();
+            _trayTelemetryTimer.Stop();
         }
         else
         {
             if (!_foregroundPolicyTimer.IsEnabled)
                 _foregroundPolicyTimer.Start();
+
             if (CurrentSettings.EnableFrequentItems && !_frequentRefreshTimer.IsEnabled)
                 _frequentRefreshTimer.Start();
             else if (!CurrentSettings.EnableFrequentItems && _frequentRefreshTimer.IsEnabled)
                 _frequentRefreshTimer.Stop();
+
+            if (CurrentSettings.TrayIntegration.ShowTrayWidgetOnDock && !_trayTelemetryTimer.IsEnabled)
+                _trayTelemetryTimer.Start();
+            else if (!CurrentSettings.TrayIntegration.ShowTrayWidgetOnDock && _trayTelemetryTimer.IsEnabled)
+                _trayTelemetryTimer.Stop();
+        }
+
+        // Automation timer runs whenever running indicators, Auto Game Mode, or Context Auto-Preset are enabled
+        bool needAutomation =
+            CurrentSettings.ShowRunningIndicators ||
+            CurrentSettings.EnableAutoGameMode ||
+            CurrentSettings.EnableContextAutoPreset;
+        if (needAutomation && !_automationTimer.IsEnabled)
+            _automationTimer.Start();
+        else if (!needAutomation && _automationTimer.IsEnabled)
+            _automationTimer.Stop();
+    }
+
+    private void TrayTelemetryTimer_Tick(object? sender, EventArgs e)
+    {
+        if (_disposed || CurrentSettings.Mode == AppMode.Game) return;
+        RefreshTrayTelemetryOnce();
+
+        _trayTelemetryTicks++;
+        if (_trayTelemetryTicks % 5 == 0 && CurrentSettings.TrayIntegration.HideNativeWindowsTray)
+        {
+            NativeTrayControl.RefreshIfHidden();
+        }
+    }
+
+    private void RefreshTrayTelemetryOnce()
+    {
+        if (!CurrentSettings.TrayIntegration.ShowTrayWidgetOnDock)
+            return;
+
+        var snap = SystemTrayStatus.CaptureSnapshot(
+            includeTrayApps: CurrentSettings.TrayIntegration.ShowOverflowAppsButton,
+            includeSystemStats: CurrentSettings.TrayIntegration.ShowCpuRamPill);
+
+        foreach (var win in _dockWindows.Values)
+        {
+            win.UpdateSystemTraySnapshot(snap);
+        }
+    }
+
+    private void AutomationTimer_Tick(object? sender, EventArgs e)
+    {
+        if (_disposed) return;
+
+        // 1. Refresh running desktop processes (for running dots & Auto Game Mode)
+        if (CurrentSettings.ShowRunningIndicators || CurrentSettings.EnableAutoGameMode)
+        {
+            _cachedRunningProcesses = RunningProcessTracker.RefreshRunningProcesses();
+            if (CurrentSettings.Mode == AppMode.Work && CurrentSettings.ShowRunningIndicators)
+            {
+                foreach (var win in _dockWindows.Values)
+                {
+                    win.UpdateRunningProcesses(_cachedRunningProcesses);
+                }
+            }
+        }
+
+        string? fgProc = GetForegroundProcessName();
+
+        // 2. Auto Game Mode (detect configured games or exclusive D3D fullscreen)
+        if (CurrentSettings.EnableAutoGameMode)
+        {
+            bool isExclusiveFs = CurrentSettings.AutoGameModeOnExclusiveFullscreen &&
+                                 GetCurrentForegroundState() == ForegroundWindowState.ExclusiveFullscreen;
+
+            bool shouldBeGame = AutoModeAndContextEvaluator.ShouldAutoEnterGameMode(
+                CurrentSettings,
+                fgProc,
+                _cachedRunningProcesses,
+                isExclusiveFs);
+
+            if (shouldBeGame && CurrentSettings.Mode == AppMode.Work)
+            {
+                SwitchMode(AppMode.Game, isAutomatic: true);
+                return;
+            }
+            if (!shouldBeGame && CurrentSettings.Mode == AppMode.Game && _autoEnteredGameMode)
+            {
+                SwitchMode(AppMode.Work, isAutomatic: true);
+                return;
+            }
+        }
+
+        // 3. Context-Aware Auto-Preset Switching (Work Mode only)
+        if (CurrentSettings.Mode == AppMode.Work &&
+            CurrentSettings.EnableContextAutoPreset &&
+            !string.IsNullOrWhiteSpace(fgProc) &&
+            !fgProc.Equals(_lastContextProcessName, StringComparison.OrdinalIgnoreCase))
+        {
+            _lastContextProcessName = fgProc;
+            string? targetPresetId = AutoModeAndContextEvaluator.ResolveContextPresetId(CurrentSettings, fgProc);
+            if (!string.IsNullOrWhiteSpace(targetPresetId) &&
+                !targetPresetId.Equals(CurrentSettings.ActiveGlobalItemSetId, StringComparison.OrdinalIgnoreCase))
+            {
+                SwitchGlobalItemPreset(targetPresetId);
+            }
+        }
+    }
+
+    private static string? GetForegroundProcessName()
+    {
+        try
+        {
+            IntPtr fg = Win32Interop.GetForegroundWindow();
+            if (fg == IntPtr.Zero) return null;
+            Win32Interop.GetWindowThreadProcessId(fg, out uint pid);
+            if (pid == 0 || pid == (uint)Environment.ProcessId) return null;
+            using var proc = Process.GetProcessById((int)pid);
+            return proc.ProcessName;
+        }
+        catch
+        {
+            return null;
         }
     }
 
@@ -534,7 +894,6 @@ public sealed class DockController : IDisposable
         var effectiveDocks = CurrentSettings.GetEffectiveDocks();
         var neededIds = effectiveDocks.Select(d => d.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        // Close docks that are no longer active
         foreach (var staleId in _dockWindows.Keys.Where(id => !neededIds.Contains(id)).ToList())
         {
             if (_dockWindows.Remove(staleId, out var staleWin))
@@ -545,7 +904,6 @@ public sealed class DockController : IDisposable
             }
         }
 
-        // Create or reconfigure active docks
         var resolvedTheme = ThemeService.ResolveActiveTheme(CurrentSettings);
         foreach (var cfg in effectiveDocks)
         {
@@ -556,6 +914,7 @@ public sealed class DockController : IDisposable
             }
             win.ResetToConfiguredPlacement();
             win.Configure(CurrentSettings, cfg, _cachedFrequentItems, resolvedTheme);
+            win.UpdateRunningProcesses(_cachedRunningProcesses);
         }
     }
 
@@ -563,21 +922,19 @@ public sealed class DockController : IDisposable
     {
         var win = new DockWindow(_iconService);
 
-        win.ItemLaunchRequested += item =>
+        win.ItemLaunchRequested += LaunchDockItem;
+        win.ItemCloseWindowRequested += item =>
         {
-            var (ok, proc, err) = LauncherService.Launch(item.Name, item.TargetPath, item.Arguments, item.WorkingDirectory, item.Kind);
-            proc?.Dispose();
-            if (!ok)
-                _trayService.ShowBalloon("启动失败", $"{item.Name}: {err}");
-            else
-                _ = RefreshFrequentItemsAsync();
+            int closed = RunningProcessTracker.CloseRunningWindows(item.TargetPath);
+            if (closed > 0)
+            {
+                _cachedRunningProcesses = RunningProcessTracker.RefreshRunningProcesses();
+                foreach (var d in _dockWindows.Values) d.UpdateRunningProcesses(_cachedRunningProcesses);
+            }
         };
 
-        win.ItemRemoveRequested += (dockId, item) =>
-        {
-            RemoveItemFromDock(dockId, item);
-        };
-
+        win.ItemRemoveRequested += RemoveItemFromDock;
+        win.ItemReorderedRequested += ReorderItemOnDock;
         win.OpenFolderRequested += path => LauncherService.OpenContainingFolder(path);
 
         win.FrequentItemLaunchRequested += freq =>
@@ -613,12 +970,70 @@ public sealed class DockController : IDisposable
 
         win.FilesDroppedOnDock += HandleFilesDropped;
         win.OpenSettingsRequested += () => OpenSettingsWindow();
-        win.EnterGameModeRequested += () => SwitchMode(AppMode.Game);
+        win.EnterGameModeRequested += () => SwitchMode(AppMode.Game, isAutomatic: false);
         win.ToggleAlwaysShowRequested += SetAlwaysShowDock;
         win.SwitchGlobalPresetRequested += SwitchGlobalItemPreset;
         win.CycleGlobalPresetRequested += step => CycleGlobalItemPreset(step, invokedFromTrigger: false);
+        win.SwitchThemeRequested += themeId =>
+        {
+            CurrentSettings.ActiveThemeId = themeId;
+            CurrentSettings.CustomTheme = null;
+            ApplyUpdatedSettings(CurrentSettings, persist: true);
+            _settingsWindow?.SyncExternalSettings(CurrentSettings);
+        };
+        win.QuickSearchRequested += OpenQuickSearch;
+        win.TrayAppsDrawerRequested += OpenTrayAppsDrawer;
+        win.TrayAppClicked += ActivateTrayApp;
+        win.TrayVolumeMuteToggleRequested += () =>
+        {
+            SystemTrayStatus.ToggleMute();
+            RefreshTrayTelemetryOnce();
+        };
+        win.TrayVolumeDeltaRequested += delta =>
+        {
+            SystemTrayStatus.AdjustMasterVolume(delta);
+            RefreshTrayTelemetryOnce();
+        };
+        win.RestoreNativeTrayRequested += RestoreNativeTrayImmediately;
 
         return win;
+    }
+
+    private void LaunchDockItem(DockItem item, bool forceNewInstance)
+    {
+        if (!forceNewInstance &&
+            CurrentSettings.ActivateExistingWindowOnClick &&
+            RunningProcessTracker.TryActivateExistingWindow(item.TargetPath))
+        {
+            return;
+        }
+
+        var (ok, proc, err) = LauncherService.Launch(item.Name, item.TargetPath, item.Arguments, item.WorkingDirectory, item.Kind);
+        proc?.Dispose();
+        if (!ok)
+            _trayService.ShowBalloon("启动失败", $"{item.Name}: {err}");
+        else
+            _ = RefreshFrequentItemsAsync();
+    }
+
+    private void ReorderItemOnDock(string dockId, string sourceItemId, string targetItemId)
+    {
+        var dockCfg = CurrentSettings.Docks.FirstOrDefault(d => d.Id == dockId);
+        var list = (CurrentSettings.EnableMultiDock && dockCfg is not null && dockCfg.ContentMode == DockContentMode.Custom)
+            ? dockCfg.CustomItems
+            : CurrentSettings.PinnedItems;
+
+        int srcIdx = list.FindIndex(x => x.Id.Equals(sourceItemId, StringComparison.OrdinalIgnoreCase));
+        int dstIdx = list.FindIndex(x => x.Id.Equals(targetItemId, StringComparison.OrdinalIgnoreCase));
+        if (srcIdx < 0 || dstIdx < 0 || srcIdx == dstIdx) return;
+
+        var moved = list[srcIdx];
+        list.RemoveAt(srcIdx);
+        list.Insert(dstIdx, moved);
+        for (int i = 0; i < list.Count; i++) list[i].Order = i;
+
+        ApplyUpdatedSettings(CurrentSettings, persist: true);
+        _settingsWindow?.SyncExternalSettings(CurrentSettings);
     }
 
     private void RemoveItemFromDock(string dockId, DockItem item)
@@ -698,7 +1113,6 @@ public sealed class DockController : IDisposable
 
         bool autoPersist = CurrentSettings.PersistOnActiveSummon;
 
-        // If adaptive mode is ON in single-dock mode, summon near whichever edge is closest to the cursor!
         if (CurrentSettings.EnableAdaptiveEdgeSummon && !CurrentSettings.EnableMultiDock &&
             _dockWindows.Values.FirstOrDefault() is { } primaryDock &&
             Win32Interop.GetCursorPos(out var pt))
@@ -793,7 +1207,6 @@ public sealed class DockController : IDisposable
         if (!FullscreenDetector.CanShowDock(CurrentSettings, fgState))
             return;
 
-        // Use the primary dock window to adaptively appear at the cursor's current edge & monitor
         var dock = _dockWindows.Values.FirstOrDefault();
         if (dock is null) return;
 
@@ -870,15 +1283,18 @@ public sealed class DockController : IDisposable
 
     private ForegroundWindowState GetCurrentForegroundState()
     {
-        var ownHandles = new List<IntPtr>(_dockWindows.Count + 1);
+        var ownHandles = new List<IntPtr>(_dockWindows.Count + 3);
         foreach (var w in _dockWindows.Values)
         {
             ownHandles.Add(w.GetHandle());
         }
         if (_settingsWindow is not null)
-        {
             ownHandles.Add(new System.Windows.Interop.WindowInteropHelper(_settingsWindow).Handle);
-        }
+        if (_quickSearchWindow is not null)
+            ownHandles.Add(new System.Windows.Interop.WindowInteropHelper(_quickSearchWindow).Handle);
+        if (_trayAppsPopup is not null)
+            ownHandles.Add(new System.Windows.Interop.WindowInteropHelper(_trayAppsPopup).Handle);
+
         return _fullscreenDetector.DetectCurrentState(ownHandles);
     }
 
@@ -890,6 +1306,9 @@ public sealed class DockController : IDisposable
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         _foregroundPolicyTimer.Stop();
         _frequentRefreshTimer.Stop();
+        _trayTelemetryTimer.Stop();
+        _automationTimer.Stop();
+        NativeTrayControl.Dispose();
         TriggerService.Dispose();
         _edgeHoverService.Dispose();
         _trayService.Dispose();
@@ -906,10 +1325,8 @@ public sealed class DockController : IDisposable
         }
         _dockWindows.Clear();
 
-        try
-        {
-            _settingsWindow?.Close();
-        }
-        catch { }
+        try { _quickSearchWindow?.Close(); } catch { }
+        try { _trayAppsPopup?.Close(); } catch { }
+        try { _settingsWindow?.Close(); } catch { }
     }
 }

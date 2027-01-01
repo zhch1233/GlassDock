@@ -13,6 +13,8 @@ public sealed class DockItem
     public DockItemKind Kind { get; set; } = DockItemKind.Application;
     public int Order { get; set; }
 
+    public bool IsSeparator => Kind == DockItemKind.Separator;
+
     public DockItem Clone() => new()
     {
         Id = Id,
@@ -25,17 +27,35 @@ public sealed class DockItem
         Order = Order
     };
 
+    public static DockItem CreateSeparator() => new()
+    {
+        Name = "── 分隔线 ──",
+        TargetPath = "separator",
+        Kind = DockItemKind.Separator
+    };
+
     public static DockItemKind InferKind(string path)
     {
         if (string.IsNullOrWhiteSpace(path))
             return DockItemKind.File;
 
+        string trimmed = path.Trim();
+        if (trimmed.Equals("separator", StringComparison.OrdinalIgnoreCase))
+            return DockItemKind.Separator;
+
+        if (trimmed.StartsWith("sys:", StringComparison.OrdinalIgnoreCase))
+            return DockItemKind.SystemAction;
+
+        if (trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            return DockItemKind.WebUrl;
+
         try
         {
-            if (Directory.Exists(path))
+            if (Directory.Exists(trimmed))
                 return DockItemKind.Folder;
 
-            var ext = Path.GetExtension(path).ToLowerInvariant();
+            var ext = Path.GetExtension(trimmed).ToLowerInvariant();
             return ext switch
             {
                 ".exe" or ".lnk" or ".appref-ms" => DockItemKind.Application,

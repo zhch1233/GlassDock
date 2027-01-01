@@ -70,4 +70,28 @@ internal static class WindowBackdropHelper
             0, 0, 0, 0,
             Win32Interop.SWP_NOMOVE | Win32Interop.SWP_NOSIZE | Win32Interop.SWP_NOACTIVATE);
     }
+
+    /// <summary>
+    /// Optionally enables Windows 11 DWM Acrylic backdrop on transparent dock/Spotlight windows.
+    /// Safe no-op on Windows 10 or layered windows that do not accept system backdrop attributes.
+    /// </summary>
+    public static void ApplyOptionalAcrylicBackdrop(Window window, bool enabled)
+    {
+        try
+        {
+            if (Environment.OSVersion.Version.Build < 22621) return;
+            var hwnd = new WindowInteropHelper(window).Handle;
+            if (hwnd == IntPtr.Zero) return;
+
+            int cornerPref = Win32Interop.DWMWCP_ROUND;
+            _ = Win32Interop.DwmSetWindowAttribute(hwnd, Win32Interop.DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref, sizeof(int));
+
+            int backdrop = enabled ? Win32Interop.DWMSBT_TRANSIENTWINDOW : 1 /* DWMSBT_NONE */;
+            _ = Win32Interop.DwmSetWindowAttribute(hwnd, Win32Interop.DWMWA_SYSTEMBACKDROP_TYPE, ref backdrop, sizeof(int));
+        }
+        catch
+        {
+            // Ignore gracefully on unsupported systems.
+        }
+    }
 }

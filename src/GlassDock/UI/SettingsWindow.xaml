@@ -407,12 +407,72 @@
                                     </Grid>
 
                                     <CheckBox x:Name="ThemeShadowEnabledCheck" Content="启用悬浮外阴影效果" Margin="0,4,0,6" Checked="ThemeParam_Changed" Unchecked="ThemeParam_Changed"/>
-                                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                        <CheckBox x:Name="ShowLabelsCheck" Content="图标下方显示名称" Margin="0,0,18,0" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
-                                        <CheckBox x:Name="HoverZoomCheck" Content="悬停放大动效" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
-                                    </StackPanel>
+                                    <WrapPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                        <CheckBox x:Name="ShowLabelsCheck" Content="图标下方显示名称" Margin="0,0,14,6" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
+                                        <CheckBox x:Name="HoverZoomCheck" Content="悬停放大动效" Margin="0,0,14,6" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
+                                        <CheckBox x:Name="FisheyeWaveCheck" Content="macOS 波浪邻域放大" Margin="0,0,14,6" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
+                                        <CheckBox x:Name="RunningIndicatorsCheck" Content="运行中状态指示点" Margin="0,0,14,6" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
+                                        <CheckBox x:Name="ActivateExistingCheck" Content="点击聚焦已运行窗口" Margin="0,0,14,6" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
+                                        <CheckBox x:Name="Win11AcrylicCheck" Content="Win11 原生亚克力模糊" Margin="0,0,0,6" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
+                                    </WrapPanel>
                                 </StackPanel>
                             </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Windows Native System Tray Hiding & Dock Tray Widget Integration -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="Windows 原生托盘隐藏 &amp; 工具栏托盘集成" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock Text="可隐藏 Windows 原生任务栏右侧的系统托盘（^ / 托盘应用 / 输入法 / 网络 / 音量 / 电量 / 时间），并在 GlassDock 指定位置接管显示。退出、崩溃或进入游戏模式时自动还原原生托盘。"
+                                               Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,3,12,0"/>
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="↺ 立即恢复原生托盘" Style="{StaticResource FlatButtonStyle}" VerticalAlignment="Center" Click="RestoreNativeTrayBtn_Click"/>
+                            </Grid>
+
+                            <CheckBox x:Name="ShowTrayWidgetCheck"
+                                      Style="{StaticResource PillToggleStyle}"
+                                      Content="在 GlassDock 工具栏上显示集成系统托盘模块"
+                                      Margin="0,0,0,10"
+                                      Checked="LiveSetting_Changed"
+                                      Unchecked="LiveSetting_Changed"/>
+
+                            <CheckBox x:Name="HideNativeTrayCheck"
+                                      Style="{StaticResource PillToggleStyle}"
+                                      Content="隐藏 Windows 原生任务栏右侧系统托盘（由 GlassDock 接管，安全退出自动还原）"
+                                      Margin="0,0,0,12"
+                                      Checked="HideNativeTrayCheck_Changed"
+                                      Unchecked="HideNativeTrayCheck_Changed"/>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="260"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="托盘模块在工具栏上的显示位置：" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,8,0"/>
+                                <ComboBox x:Name="TrayWidgetPositionCombo" Grid.Column="1" SelectionChanged="LiveSetting_Changed">
+                                    <ComboBoxItem Content="末尾 / 最右（或底部）" Tag="End"/>
+                                    <ComboBoxItem Content="开头 / 最左（或顶部）" Tag="Start"/>
+                                    <ComboBoxItem Content="紧跟固定项目之后" Tag="AfterPinned"/>
+                                </ComboBox>
+                            </Grid>
+
+                            <WrapPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                <CheckBox x:Name="TrayShowAppsCheck" Content="^ 后台托盘应用" Margin="0,0,16,6" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
+                                <CheckBox x:Name="TrayShowImeCheck" Content="中/英 输入法" Margin="0,0,16,6" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
+                                <CheckBox x:Name="TrayShowNetworkCheck" Content="📶 网络状态" Margin="0,0,16,6" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
+                                <CheckBox x:Name="TrayShowVolumeCheck" Content="🔊 音量 (支持滚轮调音)" Margin="0,0,16,6" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
+                                <CheckBox x:Name="TrayShowBatteryCheck" Content="🔋 电池电量" Margin="0,0,16,6" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
+                                <CheckBox x:Name="TrayShowClockCheck" Content="🕒 时间与日期" Margin="0,0,16,6" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
+                                <CheckBox x:Name="TrayShowStatsCheck" Content="📊 CPU / 内存状态胶囊" Margin="0,0,0,6" Checked="LiveSetting_Changed" Unchecked="LiveSetting_Changed"/>
+                            </WrapPanel>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -641,6 +701,18 @@
                             <Separator Background="#2B3447" Margin="0,4,0,12"/>
 
                             <TextBlock Text="主动唤出触发器设置" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,8"/>
+
+                            <!-- Hotkey Conflict Live Warning Banner -->
+                            <Border x:Name="TriggerConflictBanner"
+                                    Background="#36221C"
+                                    BorderBrush="#E06C4F"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="10,7"
+                                    Margin="0,0,0,10"
+                                    Visibility="Collapsed">
+                                <TextBlock x:Name="TriggerConflictText" Foreground="#FFBEA8" FontSize="12" TextWrapping="Wrap"/>
+                            </Border>
                             <Grid Margin="0,0,0,10">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="220"/>
@@ -852,6 +924,102 @@
                             <StackPanel x:Name="StartupProfilesChecklistPanel"/>
                         </StackPanel>
                     </Border>
+
+                    <!-- Spotlight Quick Search & Smart Automation Card (Auto Game Mode + Context-Aware Auto-Preset) -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <StackPanel>
+                            <TextBlock Text="Spotlight 快捷搜索 &amp; 智能自动化" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                            <TextBlock Text="支持快捷键呼出全局模糊搜索栏、游戏启动自动进入游戏模式，以及根据当前前台应用自动切换全局项目方案。"
+                                       Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,12"/>
+
+                            <!-- Spotlight Quick Search Trigger -->
+                            <CheckBox x:Name="EnableQuickSearchCheck"
+                                      Style="{StaticResource PillToggleStyle}"
+                                      Content="启用 Spotlight 快捷搜索栏（搜索固定项目、启动方案、常用与本机应用）"
+                                      Margin="0,0,0,8"
+                                      Checked="QuickSearchTriggerSetting_Changed"
+                                      Unchecked="QuickSearchTriggerSetting_Changed"/>
+
+                            <Grid x:Name="QuickSearchTriggerPanel" Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="190"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="QuickSearchTypeCombo" Grid.Column="0" SelectionChanged="QuickSearchType_Changed">
+                                    <ComboBoxItem Content="单次按下某个键位" Tag="SingleKey"/>
+                                    <ComboBoxItem Content="按下组合键" Tag="KeyCombo"/>
+                                    <ComboBoxItem Content="某个键位双击" Tag="KeyDoubleTap"/>
+                                </ComboBox>
+                                <Border Grid.Column="2" Background="#141923" BorderBrush="#354057" BorderThickness="1" CornerRadius="6" Padding="10,6">
+                                    <TextBlock x:Name="QuickSearchSummaryText" Text="组合键: Alt + Space" VerticalAlignment="Center" Foreground="#8EC5FF" FontWeight="SemiBold"/>
+                                </Border>
+                                <Button Grid.Column="3" Content="录制搜索键..." Style="{StaticResource AccentButtonStyle}" Margin="8,0,0,0" Click="CaptureQuickSearchHotkey_Click"/>
+                                <Button Grid.Column="4" Content="立即呼出" Style="{StaticResource FlatButtonStyle}" Margin="6,0,0,0" Click="OpenQuickSearchNow_Click"/>
+                            </Grid>
+
+                            <Separator Background="#2B3447" Margin="0,4,0,12"/>
+
+                            <!-- Auto Game Mode -->
+                            <CheckBox x:Name="AutoGameModeCheck"
+                                      Style="{StaticResource PillToggleStyle}"
+                                      Content="开启自动游戏模式（检测到游戏运行自动切入游戏模式，退出游戏后自动恢复工作模式）"
+                                      Margin="0,0,0,8"
+                                      Checked="LiveSetting_Changed"
+                                      Unchecked="LiveSetting_Changed"/>
+
+                            <CheckBox x:Name="AutoGameFullscreenCheck"
+                                      Margin="50,0,0,8"
+                                      Content="检测到任意独占 Direct3D 全屏程序时自动进入游戏模式"
+                                      Checked="LiveSetting_Changed"
+                                      Unchecked="LiveSetting_Changed"/>
+
+                            <Grid Margin="50,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="监听游戏进程（逗号分隔）：" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBox x:Name="AutoGameProcessesBox" Grid.Column="1" ToolTip="例如：cs2, GenshinImpact, League of Legends, BlackMythWukong" LostFocus="AutoGameProcessesBox_LostFocus"/>
+                            </Grid>
+
+                            <Separator Background="#2B3447" Margin="0,4,0,12"/>
+
+                            <!-- Context-Aware Auto-Preset Rules -->
+                            <CheckBox x:Name="ContextAutoPresetCheck"
+                                      Style="{StaticResource PillToggleStyle}"
+                                      Content="开启前台应用感知自动切换（切到指定软件窗口时自动切换全局工具栏项目方案）"
+                                      Margin="0,0,0,10"
+                                      Checked="LiveSetting_Changed"
+                                      Unchecked="LiveSetting_Changed"/>
+
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="200"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="NewContextProcBox" Grid.Column="0" ToolTip="输入前台进程名，例如 Code / Photoshop / Premiere"/>
+                                <ComboBox x:Name="NewContextPresetCombo" Grid.Column="2" DisplayMemberPath="Name"/>
+                                <Button Grid.Column="4" Content="+ 添加规则" Style="{StaticResource AccentButtonStyle}" Click="AddContextRule_Click"/>
+                            </Grid>
+
+                            <ListBox x:Name="ContextRulesList" Style="{StaticResource DarkListBoxStyle}" MaxHeight="130">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="4,3">
+                                            <Button DockPanel.Dock="Right" Content="删除" Style="{StaticResource DangerButtonStyle}" Padding="8,2" FontSize="11" Tag="{Binding Id}" Click="DeleteContextRule_Click"/>
+                                            <TextBlock Text="{Binding DisplaySummary}" VerticalAlignment="Center" FontSize="12"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
 
@@ -981,8 +1149,9 @@
                 </Border>
 
                 <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,10">
-                    <Button Content="+ 添加应用/文件/文件夹" Style="{StaticResource AccentButtonStyle}" Margin="0,0,8,0" Click="GlobalItemAdd_Click"/>
+                    <Button Content="+ 添加应用/网址/系统动作" Style="{StaticResource AccentButtonStyle}" Margin="0,0,8,0" Click="GlobalItemAdd_Click"/>
                     <Button Content="📱 拉取本机应用" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="GlobalItemPickApps_Click"/>
+                    <Button Content="│ 添加分隔线" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="GlobalItemAddSeparator_Click"/>
                     <Button Content="编辑" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="GlobalItemEdit_Click"/>
                     <Button Content="上移" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="GlobalItemMoveUp_Click"/>
                     <Button Content="下移" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="GlobalItemMoveDown_Click"/>
@@ -1177,6 +1346,7 @@
                                     <Button Content="+ 手动添加" Style="{StaticResource AccentButtonStyle}" Margin="0,0,6,6" Click="ProfileItemAdd_Click"/>
                                     <Button Content="📱 拉取本机应用" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,6" Click="ProfilePickInstalledApps_Click"/>
                                     <Button Content="🔥 选用常用项" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,6" Click="ProfilePickFrequentItems_Click"/>
+                                    <Button Content="📐 一键捕获桌面窗口布局" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,6" Click="ProfileCaptureLayout_Click" ToolTip="抓取当前所有可见桌面窗口的位置、尺寸和 Z 轴层级写入此方案"/>
                                     <Button Content="编辑" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,6" Click="ProfileItemEdit_Click"/>
                                     <Button Content="启动顺位 ↑" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,6" Click="ProfileOrderUp_Click"/>
                                     <Button Content="启动顺位 ↓" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,6" Click="ProfileOrderDown_Click"/>
@@ -1188,11 +1358,11 @@
 
                             <DataGrid x:Name="ProfileItemsGrid" Style="{StaticResource DarkDataGridStyle}">
                                 <DataGrid.Columns>
-                                    <DataGridTextColumn Header="启动顺序" Binding="{Binding LaunchOrder}" Width="72"/>
-                                    <DataGridTextColumn Header="悬浮优先级" Binding="{Binding FloatingPriority}" Width="84"/>
-                                    <DataGridTextColumn Header="置顶" Binding="{Binding PinTopMost}" Width="56"/>
-                                    <DataGridTextColumn Header="延迟(ms)" Binding="{Binding DelayAfterMs}" Width="74"/>
-                                    <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="130"/>
+                                    <DataGridTextColumn Header="启动顺序" Binding="{Binding LaunchOrder}" Width="66"/>
+                                    <DataGridTextColumn Header="悬浮层级" Binding="{Binding FloatingPriority}" Width="66"/>
+                                    <DataGridTextColumn Header="置顶" Binding="{Binding PinTopMost}" Width="48"/>
+                                    <DataGridTextColumn Header="窗口布局" Binding="{Binding LayoutSummary}" Width="118"/>
+                                    <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="118"/>
                                     <DataGridTextColumn Header="目标路径" Binding="{Binding TargetPath}" Width="*"/>
                                 </DataGrid.Columns>
                             </DataGrid>
@@ -1302,6 +1472,23 @@
                                       Content="启动 GlassDock 时自动静默检查 GitHub 最新版本（仅托盘提醒，绝不强制自动安装）"
                                       Checked="LiveSetting_Changed"
                                       Unchecked="LiveSetting_Changed"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Backup Export/Import & Portable Mode Card -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <StackPanel>
+                            <TextBlock Text="配置备份恢复 &amp; 便携模式 (Portable Mode)" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                            <TextBlock x:Name="StorageModeText"
+                                       Text="当前存储模式：标准模式 (%AppData%\GlassDock) · 在程序同目录新建 portable.flag 文件即可自动切换为绿色便携模式"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       FontSize="12"
+                                       TextWrapping="Wrap"
+                                       Margin="0,0,0,12"/>
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="📤 导出全部配置备份 (.json)" Style="{StaticResource AccentButtonStyle}" Margin="0,0,10,0" Click="ExportBackup_Click"/>
+                                <Button Content="📥 导入配置备份 (.json)" Style="{StaticResource FlatButtonStyle}" Click="ImportBackup_Click"/>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 
