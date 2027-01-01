@@ -65,6 +65,9 @@ public sealed class AppSettings
     // Appearance (macOS-style transparent flat border)
     public double IconSize { get; set; } = 44;
     public double DockScale { get; set; } = 1.0;
+    public int DockMaxWidthPercent { get; set; } = 92;
+    public int DockMinLengthPx { get; set; } = 0;
+    public int DockCrossPaddingPx { get; set; } = 0;
     public double Opacity { get; set; } = 0.88;
     public double GlassFillOpacity { get; set; } = 0.62;
     public double BorderOpacity { get; set; } = 0.34;
@@ -302,6 +305,9 @@ public sealed class AppSettings
     {
         IconSize = Math.Clamp(IconSize, 28, 84);
         DockScale = Math.Clamp(DockScale, 0.7, 1.6);
+        DockMaxWidthPercent = Math.Clamp(DockMaxWidthPercent, 25, 100);
+        DockMinLengthPx = Math.Clamp(DockMinLengthPx, 0, 1400);
+        DockCrossPaddingPx = Math.Clamp(DockCrossPaddingPx, -4, 24);
         Opacity = Math.Clamp(Opacity, 0.20, 1.0);
         GlassFillOpacity = Math.Clamp(GlassFillOpacity, 0.12, 0.95);
         BorderOpacity = Math.Clamp(BorderOpacity, 0.05, 0.90);
@@ -459,6 +465,9 @@ public sealed class AppSettings
             Docks = Docks.Select(d => d.Clone()).ToList(),
             IconSize = IconSize,
             DockScale = DockScale,
+            DockMaxWidthPercent = DockMaxWidthPercent,
+            DockMinLengthPx = DockMinLengthPx,
+            DockCrossPaddingPx = DockCrossPaddingPx,
             Opacity = Opacity,
             GlassFillOpacity = GlassFillOpacity,
             BorderOpacity = BorderOpacity,

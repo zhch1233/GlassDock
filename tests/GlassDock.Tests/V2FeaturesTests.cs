@@ -213,6 +213,9 @@ public sealed class V2FeaturesTests
             original.ShowRunningIndicators = true;
             original.ActivateExistingWindowOnClick = false;
             original.EnableWin11AcrylicBlur = true;
+            original.DockMinLengthPx = 640;
+            original.DockMaxWidthPercent = 75;
+            original.DockCrossPaddingPx = 8;
             original.TrayIntegration.HideNativeWindowsTray = true;
             original.TrayIntegration.ShowTrayWidgetOnDock = true;
             original.TrayIntegration.ShowInlineTrayAppIcons = true;
@@ -239,6 +242,9 @@ public sealed class V2FeaturesTests
             Assert.NotNull(imported);
             Assert.False(imported!.EnableFisheyeWaveZoom);
             Assert.True(imported.EnableWin11AcrylicBlur);
+            Assert.Equal(640, imported.DockMinLengthPx);
+            Assert.Equal(75, imported.DockMaxWidthPercent);
+            Assert.Equal(8, imported.DockCrossPaddingPx);
             Assert.True(imported.TrayIntegration.HideNativeWindowsTray);
             Assert.True(imported.TrayIntegration.ShowTrayWidgetOnDock);
             Assert.True(imported.TrayIntegration.ShowInlineTrayAppIcons);

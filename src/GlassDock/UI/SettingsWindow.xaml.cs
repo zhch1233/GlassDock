@@ -141,6 +141,9 @@ public partial class SettingsWindow : Window
 
             IconSizeSlider.Value = _draft.IconSize;
             DockScaleSlider.Value = _draft.DockScale;
+            DockMinLengthSlider.Value = _draft.DockMinLengthPx;
+            DockMaxWidthSlider.Value = _draft.DockMaxWidthPercent;
+            DockCrossPaddingSlider.Value = _draft.DockCrossPaddingPx;
             OpacitySlider.Value = _draft.Opacity;
             EdgeOffsetSlider.Value = _draft.EdgeOffsetPx;
             ShowLabelsCheck.IsChecked = _draft.ShowLabels;
@@ -538,6 +541,11 @@ public partial class SettingsWindow : Window
     {
         IconSizeVal.Text = $"{(int)Math.Round(IconSizeSlider.Value)} px";
         DockScaleVal.Text = $"{(int)Math.Round(DockScaleSlider.Value * 100)}%";
+        int minLen = (int)Math.Round(DockMinLengthSlider.Value);
+        DockMinLengthVal.Text = minLen <= 0 ? "自动" : $"{minLen} px";
+        DockMaxWidthVal.Text = $"{(int)Math.Round(DockMaxWidthSlider.Value)}%";
+        int crossPad = (int)Math.Round(DockCrossPaddingSlider.Value);
+        DockCrossPaddingVal.Text = crossPad > 0 ? $"+{crossPad} px" : $"{crossPad} px";
         OpacityVal.Text = $"{(int)Math.Round(OpacitySlider.Value * 100)}%";
         GlassFillVal.Text = $"{(int)Math.Round(GlassFillSlider.Value * 100)}%";
         BorderOpacityVal.Text = $"{(int)Math.Round(BorderOpacitySlider.Value * 100)}%";
@@ -590,6 +598,9 @@ public partial class SettingsWindow : Window
 
         _draft.IconSize = Math.Round(IconSizeSlider.Value);
         _draft.DockScale = Math.Round(DockScaleSlider.Value, 2);
+        _draft.DockMinLengthPx = (int)Math.Round(DockMinLengthSlider.Value);
+        _draft.DockMaxWidthPercent = (int)Math.Round(DockMaxWidthSlider.Value);
+        _draft.DockCrossPaddingPx = (int)Math.Round(DockCrossPaddingSlider.Value);
         _draft.Opacity = Math.Round(OpacitySlider.Value, 2);
         _draft.GlassFillOpacity = Math.Round(_editingTheme.Background.FillOpacity, 2);
         _draft.BorderOpacity = Math.Round(_editingTheme.Border.Opacity, 2);

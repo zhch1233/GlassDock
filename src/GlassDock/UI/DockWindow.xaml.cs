@@ -689,12 +689,16 @@ public partial class DockWindow : Window
         GlassCapsule.LayoutTransform = new ScaleTransform(scale, scale);
 
         var t = _activeTheme;
+        bool isVertical = _activePosition is DockPosition.Left or DockPosition.Right;
+        double padH = Math.Max(2, t.Elements.CapsulePaddingHorizontal + (isVertical ? _settings.DockCrossPaddingPx : 0));
+        double padV = Math.Max(2, t.Elements.CapsulePaddingVertical + (isVertical ? 0 : _settings.DockCrossPaddingPx));
+
         GlassCapsule.CornerRadius = new CornerRadius(t.Border.CornerRadius);
         GlassCapsule.BorderThickness = new Thickness(t.Border.Thickness);
-        GlassCapsule.Padding = new Thickness(t.Elements.CapsulePaddingHorizontal, t.Elements.CapsulePaddingVertical, t.Elements.CapsulePaddingHorizontal, t.Elements.CapsulePaddingVertical);
+        GlassCapsule.Padding = new Thickness(padH, padV, padH, padV);
 
         InnerHighlightBorder.CornerRadius = new CornerRadius(Math.Max(0, t.Border.CornerRadius - 1));
-        InnerHighlightBorder.Margin = new Thickness(-(t.Elements.CapsulePaddingHorizontal - 1), -(t.Elements.CapsulePaddingVertical - 1), -(t.Elements.CapsulePaddingHorizontal - 1), -(t.Elements.CapsulePaddingVertical - 1));
+        InnerHighlightBorder.Margin = new Thickness(-(padH - 1), -(padV - 1), -(padH - 1), -(padV - 1));
 
         byte fillAlpha = (byte)Math.Clamp((int)Math.Round(t.Background.FillOpacity * 255), 10, 250);
         Color gradStart = ParseColorOrDefault(t.Background.GradientStart, Color.FromRgb(34, 38, 48));
@@ -1889,10 +1893,29 @@ public partial class DockWindow : Window
         var mon = monitors[monIdx];
 
         var (areaL, areaT, areaR, areaB) = mon.GetEffectiveArea(_settings.AvoidNativeTaskbar);
-        double maxCapsuleW = Math.Max(260, ((areaR - areaL) / scaleX) * 0.92);
-        double maxCapsuleH = Math.Max(160, ((areaB - areaT) / scaleY) * 0.92);
+        bool isVertical = _activePosition is DockPosition.Left or DockPosition.Right;
+        double maxRatio = Math.Clamp(_settings.DockMaxWidthPercent / 100.0, 0.25, 1.0);
+        double maxCapsuleW = isVertical
+            ? Math.Max(180, ((areaR - areaL) / scaleX) * 0.92)
+            : Math.Max(180, ((areaR - areaL) / scaleX) * maxRatio);
+        double maxCapsuleH = isVertical
+            ? Math.Max(180, ((areaB - areaT) / scaleY) * maxRatio)
+            : Math.Max(160, ((areaB - areaT) / scaleY) * 0.92);
+
         GlassCapsule.MaxWidth = maxCapsuleW;
         GlassCapsule.MaxHeight = maxCapsuleH;
+
+        double minLen = Math.Clamp(_settings.DockMinLengthPx, 0, 1400);
+        if (isVertical)
+        {
+            GlassCapsule.MinWidth = 0;
+            GlassCapsule.MinHeight = minLen > 0 ? Math.Min(minLen, maxCapsuleH) : 0;
+        }
+        else
+        {
+            GlassCapsule.MinWidth = minLen > 0 ? Math.Min(minLen, maxCapsuleW) : 0;
+            GlassCapsule.MinHeight = 0;
+        }
 
         Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         double widthDip = ActualWidth > 1 ? ActualWidth : DesiredSize.Width;
@@ -1902,7 +1925,6 @@ public partial class DockWindow : Window
         if (heightDip <= 1) heightDip = 76;
 
         double visibleEdgeOffsetDip = _dockConfig.EdgeOffsetPx - 16.0;
-        bool isVertical = _activePosition is DockPosition.Left or DockPosition.Right;
         double edgeAxisScale = isVertical ? scaleX : scaleY;
 
         IntPtr hwnd = GetHandle();
