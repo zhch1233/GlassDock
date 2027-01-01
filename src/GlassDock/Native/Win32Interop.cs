@@ -40,6 +40,9 @@ internal static class Win32Interop
     public const int DWMWA_CLOAKED = 14;
 
     public const uint WM_CLOSE = 0x0010;
+    public const uint WM_SYSCOMMAND = 0x0112;
+    public const int SC_MINIMIZE = 0xF020;
+    public const int SC_RESTORE = 0xF120;
     public const uint WM_IME_CONTROL = 0x0283;
     public const int IMC_GETCONVERSIONMODE = 0x0001;
     public const int IMC_GETOPENSTATUS = 0x0005;

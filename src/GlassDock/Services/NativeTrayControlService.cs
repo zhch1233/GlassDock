@@ -279,37 +279,62 @@ public sealed class NativeTrayControlService : IDisposable
             if (frameRect.IsEmpty || frameRect.Width <= 0 || frameRect.Height <= 0)
                 return default;
 
-            var cond = new PropertyCondition(
-                AutomationElement.ClassNameProperty,
-                "Taskbar.TaskListButtonAutomationPeer");
-            var appBtns = root.FindAll(TreeScope.Descendants, cond);
-            if (appBtns is null || appBtns.Count == 0)
-                return default;
+            // Clip the ENTIRE app-list strip between left system buttons (Start/Search/TaskView)
+            // and right system tray icons, so newly opened or minimized apps (like QQ) can NEVER poke out!
+            double leftSystemMaxRight = frameRect.Left;
+            double rightTrayMinLeft = frameRect.Right;
+            double appMinLeft = double.MaxValue;
+            bool foundSystemLeft = false;
+            bool foundAnyApp = false;
 
-            double minL = double.MaxValue, minT = double.MaxValue;
-            double maxR = double.MinValue, maxB = double.MinValue;
-            bool foundAny = false;
+            var allButtons = root.FindAll(
+                TreeScope.Descendants,
+                new OrCondition(
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox)));
+            if (allButtons is null) return default;
 
-            foreach (AutomationElement btn in appBtns)
+            foreach (AutomationElement btn in allButtons)
             {
                 try
                 {
                     var r = btn.Current.BoundingRectangle;
                     if (r.IsEmpty || r.Width <= 0 || r.Height <= 0) continue;
-                    foundAny = true;
-                    if (r.Left < minL) minL = r.Left;
-                    if (r.Top < minT) minT = r.Top;
-                    if (r.Right > maxR) maxR = r.Right;
-                    if (r.Bottom > maxB) maxB = r.Bottom;
+
+                    string aid = btn.Current.AutomationId ?? string.Empty;
+                    string cls = btn.Current.ClassName ?? string.Empty;
+
+                    if (aid.Equals("StartButton", StringComparison.OrdinalIgnoreCase) ||
+                        aid.Equals("SearchButton", StringComparison.OrdinalIgnoreCase) ||
+                        aid.Equals("TaskViewButton", StringComparison.OrdinalIgnoreCase))
+                    {
+                        foundSystemLeft = true;
+                        if (r.Right > leftSystemMaxRight) leftSystemMaxRight = r.Right;
+                    }
+                    else if (aid.Equals("SystemTrayIcon", StringComparison.OrdinalIgnoreCase) ||
+                             aid.Equals("NotifyItemIcon", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (r.Left < rightTrayMinLeft) rightTrayMinLeft = r.Left;
+                    }
+                    else if (cls.Equals("Taskbar.TaskListButtonAutomationPeer", StringComparison.OrdinalIgnoreCase))
+                    {
+                        foundAnyApp = true;
+                        if (r.Left < appMinLeft) appMinLeft = r.Left;
+                    }
                 }
                 catch { }
             }
 
-            if (!foundAny) return default;
+            double clipLeft = foundSystemLeft
+                ? leftSystemMaxRight + 1
+                : (foundAnyApp ? appMinLeft - 2 : frameRect.Left);
+            double clipRight = rightTrayMinLeft - 2;
 
-            // Expand slightly horizontally/vertically by 2px to cleanly clip active indicator pills underneath app icons
+            if (clipRight <= clipLeft + 4)
+                return default;
+
             return MapRectToBridgeLocal(
-                minL - 2, frameRect.Top, maxR + 2, frameRect.Bottom,
+                clipLeft, frameRect.Top, clipRight, frameRect.Bottom,
                 frameRect.Left, frameRect.Top, frameRect.Width, frameRect.Height,
                 bridgeW, bridgeH);
         }

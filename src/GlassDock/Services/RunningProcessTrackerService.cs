@@ -252,16 +252,17 @@ public sealed class RunningProcessTrackerService
 
     /// <summary>
     /// Native Windows-taskbar click behavior for a pinned app shortcut:
-    /// - If the app's window is currently the active foreground window (and not minimized), minimize it.
-    /// - Otherwise, restore/show (even if hidden-in-tray like QQNT!) and bring its main window to the foreground.
-    /// - Returns false if no existing window for the target process is open (caller should launch it).
+    /// - If the app's window is currently the active foreground window (and not minimized), minimize it cleanly via WM_SYSCOMMAND SC_MINIMIZE.
+    /// - If the app has a visible (background) or minimized window, restore and bring its main window to the foreground.
+    /// - If the app is hidden in the system tray (Vis=False, Min=False, e.g. Electron/QQNT), return false so caller launches its single-instance exe
+    ///   (avoiding raw ShowWindow(SW_SHOW) which bypasses Electron's compositor &amp; input resume!).
     /// </summary>
     public bool TryActivateOrMinimizeExistingWindow(string targetPath)
     {
         string? procName = ExtractNormalizedProcessName(targetPath);
         if (string.IsNullOrWhiteSpace(procName)) return false;
 
-        var candidates = FindWindowCandidatesByProcessNameOrFamily(procName, includeHiddenMainWindows: true);
+        var candidates = FindWindowCandidatesByProcessNameOrFamily(procName, includeHiddenMainWindows: false);
         if (candidates.Count == 0) return false;
 
         var visibleOrMinHandles = candidates
@@ -275,7 +276,7 @@ public sealed class RunningProcessTrackerService
 
         if (action == WindowClickAction.Minimize)
         {
-            Win32Interop.ShowWindow(fg, Win32Interop.SW_MINIMIZE);
+            MinimizeWindowHandle(fg);
             return true;
         }
 
@@ -285,15 +286,16 @@ public sealed class RunningProcessTrackerService
     }
 
     /// <summary>
-    /// Attempts to find and bring to foreground an already-running top-level window for the given target executable,
-    /// including multi-process child windows (steamwebhelper) and hidden-in-tray Electron main windows (QQNT / WeChat).
+    /// Attempts to find and bring to foreground an already-open (visible or minimized) top-level window
+    /// for the given target executable, including multi-process child windows (e.g. steamwebhelper).
+    /// Returns false when hidden-in-tray so single-instance Electron apps (like QQNT) wake cleanly via ShellExecute.
     /// </summary>
     public bool TryActivateExistingWindow(string targetPath)
     {
         string? procName = ExtractNormalizedProcessName(targetPath);
         if (string.IsNullOrWhiteSpace(procName)) return false;
 
-        var candidates = FindWindowCandidatesByProcessNameOrFamily(procName, includeHiddenMainWindows: true);
+        var candidates = FindWindowCandidatesByProcessNameOrFamily(procName, includeHiddenMainWindows: false);
         IntPtr best = SelectBestMainWindow(candidates);
         if (best == IntPtr.Zero) return false;
 
@@ -302,7 +304,7 @@ public sealed class RunningProcessTrackerService
 
     /// <summary>
     /// Windows-taskbar-like click behavior for an open app window:
-    /// if it (or a sibling window of the same process) is already focused &amp; visible, minimize it;
+    /// if it (or a sibling window of the same process) is already focused &amp; visible, minimize it cleanly via WM_SYSCOMMAND;
     /// otherwise restore &amp; activate it.
     /// </summary>
     public bool ToggleActivateOrMinimizeWindow(IntPtr hwnd)
@@ -317,7 +319,7 @@ public sealed class RunningProcessTrackerService
             {
                 if (fg == hwnd)
                 {
-                    Win32Interop.ShowWindow(fg, Win32Interop.SW_MINIMIZE);
+                    MinimizeWindowHandle(fg);
                     return true;
                 }
 
@@ -326,7 +328,7 @@ public sealed class RunningProcessTrackerService
                 if (targetPid != 0 && targetPid == fgPid &&
                     !Win32Interop.GetWindowClassName(hwnd).Equals("CabinetWClass", StringComparison.OrdinalIgnoreCase))
                 {
-                    Win32Interop.ShowWindow(fg, Win32Interop.SW_MINIMIZE);
+                    MinimizeWindowHandle(fg);
                     return true;
                 }
             }
@@ -341,7 +343,9 @@ public sealed class RunningProcessTrackerService
     public bool MinimizeWindowHandle(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero || !Win32Interop.IsWindow(hwnd)) return false;
-        return Win32Interop.ShowWindow(hwnd, Win32Interop.SW_MINIMIZE);
+        // Send WM_SYSCOMMAND SC_MINIMIZE (identical to clicking the native title-bar minimize button)
+        // so Electron/QQNT/WinUI apps process minimize state cleanly without freezing or breaking!
+        return Win32Interop.PostMessage(hwnd, Win32Interop.WM_SYSCOMMAND, (IntPtr)Win32Interop.SC_MINIMIZE, IntPtr.Zero);
     }
 
     public bool CloseWindowHandle(IntPtr hwnd)
@@ -352,12 +356,12 @@ public sealed class RunningProcessTrackerService
 
     public bool TryActivateByProcessId(int pid, string? fallbackExePath = null)
     {
-        // For multi-process apps like QQNT (10 QQ.exe PIDs), prefer searching all sibling PIDs by executable/process name
-        // so we find the real Browser/Main process window even if 'pid' was a worker process!
+        // Prefer activating an already-visible or minimized real main window across sibling PIDs;
+        // if hidden-in-tray (e.g. QQNT), return false so DockController cleanly launches the single-instance exe.
         if (!string.IsNullOrWhiteSpace(fallbackExePath) && TryActivateExistingWindow(fallbackExePath))
             return true;
 
-        var candidates = EnumerateWindowCandidates([(uint)pid], includeHiddenMainWindows: true);
+        var candidates = EnumerateWindowCandidates([(uint)pid], includeHiddenMainWindows: false);
         IntPtr best = SelectBestMainWindow(candidates);
         if (best != IntPtr.Zero && ActivateWindowHandle(best))
             return true;
@@ -588,9 +592,10 @@ public sealed class RunningProcessTrackerService
         try
         {
             if (Win32Interop.IsIconic(hwnd))
+            {
+                Win32Interop.PostMessage(hwnd, Win32Interop.WM_SYSCOMMAND, (IntPtr)Win32Interop.SC_RESTORE, IntPtr.Zero);
                 Win32Interop.ShowWindow(hwnd, Win32Interop.SW_RESTORE);
-            else
-                Win32Interop.ShowWindow(hwnd, Win32Interop.SW_SHOW);
+            }
 
             _ = Win32Interop.AllowSetForegroundWindow(-1);
             _ = Win32Interop.BringWindowToTop(hwnd);
