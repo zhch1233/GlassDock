@@ -165,6 +165,65 @@ public sealed class RunningProcessTrackerService
         return name;
     }
 
+    public enum WindowClickAction
+    {
+        LaunchNew,
+        Activate,
+        Minimize
+    }
+
+    /// <summary>
+    /// Pure decision logic for native-taskbar-like click behavior (unit-testable).
+    /// </summary>
+    public static WindowClickAction DecideWindowClickAction(
+        IReadOnlyList<IntPtr> candidateWindows,
+        IntPtr foregroundWindow,
+        bool isForegroundMinimized)
+    {
+        if (candidateWindows.Count == 0)
+            return WindowClickAction.LaunchNew;
+
+        if (foregroundWindow != IntPtr.Zero &&
+            !isForegroundMinimized &&
+            candidateWindows.Contains(foregroundWindow))
+        {
+            return WindowClickAction.Minimize;
+        }
+
+        return WindowClickAction.Activate;
+    }
+
+    /// <summary>
+    /// Native Windows-taskbar click behavior for a pinned app shortcut:
+    /// - If the app's window is currently the active foreground window (and not minimized), minimize it.
+    /// - Otherwise, restore and bring its existing window to the foreground.
+    /// - Returns false if no existing window for the target process is open (caller should launch it).
+    /// </summary>
+    public bool TryActivateOrMinimizeExistingWindow(string targetPath)
+    {
+        string? procName = ExtractNormalizedProcessName(targetPath);
+        if (string.IsNullOrWhiteSpace(procName)) return false;
+
+        var handles = FindWindowsByProcessNameOrFamily(procName);
+        IntPtr fg = Win32Interop.GetForegroundWindow();
+        bool fgMin = fg != IntPtr.Zero && Win32Interop.IsIconic(fg);
+        var action = DecideWindowClickAction(handles, fg, fgMin);
+
+        if (action == WindowClickAction.LaunchNew)
+            return false;
+
+        if (action == WindowClickAction.Minimize)
+        {
+            Win32Interop.ShowWindow(fg, Win32Interop.SW_MINIMIZE);
+            return true;
+        }
+
+        // Prefer a non-minimized window first, otherwise restore the first found handle
+        IntPtr target = handles.FirstOrDefault(h => !Win32Interop.IsIconic(h));
+        if (target == IntPtr.Zero) target = handles[0];
+        return ActivateWindowHandle(target);
+    }
+
     /// <summary>
     /// Attempts to find and bring to foreground an already-running top-level window for the given target executable,
     /// including multi-process child windows (e.g. steam.exe -> steamwebhelper.exe).
@@ -182,7 +241,8 @@ public sealed class RunningProcessTrackerService
 
     /// <summary>
     /// Windows-taskbar-like click behavior for an open app window:
-    /// if it's already focused &amp; visible, minimize it; otherwise restore &amp; activate it.
+    /// if it (or a sibling window of the same process) is already focused &amp; visible, minimize it;
+    /// otherwise restore &amp; activate it.
     /// </summary>
     public bool ToggleActivateOrMinimizeWindow(IntPtr hwnd)
     {
@@ -192,10 +252,22 @@ public sealed class RunningProcessTrackerService
         try
         {
             IntPtr fg = Win32Interop.GetForegroundWindow();
-            if (fg == hwnd && !Win32Interop.IsIconic(hwnd))
+            if (fg != IntPtr.Zero && !Win32Interop.IsIconic(fg))
             {
-                Win32Interop.ShowWindow(hwnd, Win32Interop.SW_MINIMIZE);
-                return true;
+                if (fg == hwnd)
+                {
+                    Win32Interop.ShowWindow(fg, Win32Interop.SW_MINIMIZE);
+                    return true;
+                }
+
+                Win32Interop.GetWindowThreadProcessId(hwnd, out uint targetPid);
+                Win32Interop.GetWindowThreadProcessId(fg, out uint fgPid);
+                if (targetPid != 0 && targetPid == fgPid &&
+                    !Win32Interop.GetWindowClassName(hwnd).Equals("CabinetWClass", StringComparison.OrdinalIgnoreCase))
+                {
+                    Win32Interop.ShowWindow(fg, Win32Interop.SW_MINIMIZE);
+                    return true;
+                }
             }
             return ActivateWindowHandle(hwnd);
         }

@@ -1109,8 +1109,10 @@ public sealed class DockController : IDisposable
     {
         if (!forceNewInstance &&
             CurrentSettings.ActivateExistingWindowOnClick &&
-            RunningProcessTracker.TryActivateExistingWindow(item.TargetPath))
+            RunningProcessTracker.TryActivateOrMinimizeExistingWindow(item.TargetPath))
         {
+            _cachedRunningSnapshot = RunningProcessTracker.RefreshSnapshot();
+            foreach (var d in _dockWindows.Values) d.UpdateRunningAppsSnapshot(_cachedRunningSnapshot);
             return;
         }
 

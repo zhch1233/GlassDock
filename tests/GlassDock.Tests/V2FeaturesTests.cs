@@ -319,6 +319,34 @@ public sealed class V2FeaturesTests
     }
 
     [Fact]
+    public void WindowClickDecision_MatchesNativeWindowsTaskbarToggleMinimizeBehavior()
+    {
+        IntPtr w1 = new(101);
+        IntPtr w2 = new(202);
+        IntPtr other = new(999);
+
+        // No open windows -> launch new
+        Assert.Equal(
+            RunningProcessTrackerService.WindowClickAction.LaunchNew,
+            RunningProcessTrackerService.DecideWindowClickAction([], other, isForegroundMinimized: false));
+
+        // Open but another app is foreground -> activate
+        Assert.Equal(
+            RunningProcessTrackerService.WindowClickAction.Activate,
+            RunningProcessTrackerService.DecideWindowClickAction([w1, w2], other, isForegroundMinimized: false));
+
+        // Open and currently foreground (not minimized) -> minimize on second click!
+        Assert.Equal(
+            RunningProcessTrackerService.WindowClickAction.Minimize,
+            RunningProcessTrackerService.DecideWindowClickAction([w1, w2], w2, isForegroundMinimized: false));
+
+        // Foreground handle is already minimized -> restore/activate
+        Assert.Equal(
+            RunningProcessTrackerService.WindowClickAction.Activate,
+            RunningProcessTrackerService.DecideWindowClickAction([w1], w1, isForegroundMinimized: true));
+    }
+
+    [Fact]
     public void MultiDock_PerDockTrayAndRunningAppsOptions_PersistAndDisplayCorrectly()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), "GlassDock_V22Test_" + Guid.NewGuid().ToString("N"));
