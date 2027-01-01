@@ -462,8 +462,27 @@ public sealed class DockController : IDisposable
         _systemFlyoutWindow.ShowForKind(kind, screenAnchorDip);
     }
 
+    private void OpenNativeTrayOverflowOrFallback(Point screenAnchorDip)
+    {
+        if (_disposed) return;
+
+        _systemFlyoutWindow?.Dismiss();
+        _trayAppsPopup?.Dismiss();
+
+        // Invoke Windows 11's REAL native '^' overflow popup (100% live sync + authentic Clash Verge / QQ / Steam right-click menus!)
+        if (SystemTrayStatus.InvokeNativeTrayButton(NativeTrayButtonKind.OverflowChevron, screenAnchorDip))
+            return;
+
+        // Graceful fallback on Windows 10 or if Shell UIA is unavailable
+        OpenTrayAppsDrawer(screenAnchorDip);
+    }
+
     private void ActivateTrayApp(ActiveTrayAppInfo app)
     {
+        // Try invoking real native Win11 promoted tray icon first
+        if (app.IsPromoted && SystemTrayStatus.InvokePromotedNativeTrayIcon(app.Name))
+            return;
+
         if (RunningProcessTracker.TryActivateByProcessId(app.ProcessId, app.ExecutablePath))
             return;
 
@@ -1135,7 +1154,9 @@ public sealed class DockController : IDisposable
             _settingsWindow?.SyncExternalSettings(CurrentSettings);
         };
         win.QuickSearchRequested += OpenQuickSearch;
+        win.TrayNativeOverflowRequested += OpenNativeTrayOverflowOrFallback;
         win.TrayAppsDrawerRequested += OpenTrayAppsDrawer;
+        win.TrayImeSwitcherRequested += () => _ = Task.Run(() => SystemTrayStatus.InvokeNativeTrayButton(NativeTrayButtonKind.ImeSwitcher));
         win.TrayFlyoutRequested += OpenSystemFlyout;
         win.TrayAppClicked += ActivateTrayApp;
         win.TrayAppExitRequested += async (app, entireTree) => await ExitTrayAppAndRefreshAsync(app, entireTree);

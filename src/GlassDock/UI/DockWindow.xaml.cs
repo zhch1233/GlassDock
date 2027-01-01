@@ -100,6 +100,8 @@ public partial class DockWindow : Window
     public event Action<string>? SwitchThemeRequested;
     public event Action? QuickSearchRequested;
     public event Action<Point>? TrayAppsDrawerRequested;
+    public event Action<Point>? TrayNativeOverflowRequested;
+    public event Action? TrayImeSwitcherRequested;
     public event Action<Dialogs.SystemFlyoutKind, Point>? TrayFlyoutRequested;
     public event Action<ActiveTrayAppInfo>? TrayAppClicked;
     public event Action<ActiveTrayAppInfo, bool>? TrayAppExitRequested;
@@ -1021,11 +1023,17 @@ public partial class DockWindow : Window
 
         var fluentFont = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
 
-        // 5a. Overflow '^' button + optional inline mini icons for active background tray apps
+        // 5a. Overflow '^' button (Left-click opens REAL Win11 native tray overflow with authentic Clash Verge/QQ/Steam menus; Right-click opens GlassDock tray manager)
         if (cfg.ShowOverflowAppsButton)
         {
-            var chevronBtn = CreateTrayMiniButton("\uE70E", "查看隐藏与运行中的后台托盘应用", textBrush, hoverBg, null, fluentFont, 11.5);
+            var chevronBtn = CreateTrayMiniButton("\uE70E", "左键打开 Windows 原生系统托盘（完整支持 Clash Verge / QQ 等原生菜单）· 右键打开快速管理抽屉", textBrush, hoverBg, null, fluentFont, 11.5);
             chevronBtn.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                var anchor = GetElementCenterScreenDip(chevronBtn);
+                TrayNativeOverflowRequested?.Invoke(anchor);
+            };
+            chevronBtn.MouseRightButtonUp += (_, e) =>
             {
                 e.Handled = true;
                 var anchor = GetElementCenterScreenDip(chevronBtn);
@@ -1045,7 +1053,7 @@ public partial class DockWindow : Window
             }
         }
 
-        // 5b. IME indicator ('中' / '英')
+        // 5b. IME indicator ('中' / '英', clickable to invoke native Win11 IME switcher)
         if (cfg.ShowImeIndicator)
         {
             _trayImeText = new TextBlock
@@ -1065,10 +1073,18 @@ public partial class DockWindow : Window
                 Margin = new Thickness(2),
                 CornerRadius = new CornerRadius(7),
                 Background = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255)),
+                Cursor = Cursors.Hand,
                 Child = _trayImeText,
-                ToolTip = CreateRichToolTip("输入法状态", "实时同步 Windows 原生任务栏中/英输入指示", null)
+                ToolTip = CreateRichToolTip("输入法状态", "实时同步 Windows 原生中/英指示 · 点击弹出原生输入法切换", null)
             };
             ConfigureToolTipTiming(imePill);
+            imePill.MouseEnter += (_, _) => imePill.Background = hoverBg;
+            imePill.MouseLeave += (_, _) => imePill.Background = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255));
+            imePill.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                TrayImeSwitcherRequested?.Invoke();
+            };
             TrayWidgetPanel.Children.Add(imePill);
         }
 

@@ -200,9 +200,18 @@ public sealed class RunningProcessTrackerService
         bool IsTopMost,
         int Width,
         int Height,
-        string Title)
+        string Title,
+        string ClassName = "")
     {
         public long Area => (long)Math.Max(0, Width) * Math.Max(0, Height);
+
+        /// <summary>
+        /// Tauri/WebView2 apps (like Clash Verge) safely resume when their hidden 'Tauri Window' is shown via SW_SHOW,
+        /// whereas Electron apps ('Chrome_WidgetWin_1' like QQNT) must wake via their single-instance exe IPC!
+        /// </summary>
+        public bool IsSafeDirectWakeWhenHidden =>
+            !IsVisible && !IsTopMost && Width >= 400 && Height >= 300 &&
+            ClassName.Equals("Tauri Window", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -262,10 +271,15 @@ public sealed class RunningProcessTrackerService
         string? procName = ExtractNormalizedProcessName(targetPath);
         if (string.IsNullOrWhiteSpace(procName)) return false;
 
-        var candidates = FindWindowCandidatesByProcessNameOrFamily(procName, includeHiddenMainWindows: false);
-        if (candidates.Count == 0) return false;
+        var candidates = FindWindowCandidatesByProcessNameOrFamily(procName, includeHiddenMainWindows: true);
+        // Only keep visible, minimized, or safe-direct-wake hidden windows (like Tauri/Clash Verge);
+        // skip Electron hidden-in-tray Chrome_WidgetWin_1 (like QQNT) so they wake cleanly via single-instance exe!
+        var actionable = candidates
+            .Where(c => c.IsVisible || c.IsMinimized || c.IsSafeDirectWakeWhenHidden)
+            .ToList();
+        if (actionable.Count == 0) return false;
 
-        var visibleOrMinHandles = candidates
+        var visibleOrMinHandles = actionable
             .Where(c => c.IsVisible || c.IsMinimized)
             .Select(c => c.Handle)
             .ToList();
@@ -280,26 +294,28 @@ public sealed class RunningProcessTrackerService
             return true;
         }
 
-        IntPtr best = SelectBestMainWindow(candidates);
+        IntPtr best = SelectBestMainWindow(actionable);
         if (best == IntPtr.Zero) return false;
-        return ActivateWindowHandle(best);
+        return ActivateWindowHandle(best, showHidden: !Win32Interop.IsWindowVisible(best));
     }
 
     /// <summary>
     /// Attempts to find and bring to foreground an already-open (visible or minimized) top-level window
-    /// for the given target executable, including multi-process child windows (e.g. steamwebhelper).
-    /// Returns false when hidden-in-tray so single-instance Electron apps (like QQNT) wake cleanly via ShellExecute.
+    /// (or safe-direct-wake Tauri hidden window like Clash Verge).
+    /// Returns false for Electron hidden-in-tray apps (like QQNT) so they wake cleanly via ShellExecute.
     /// </summary>
     public bool TryActivateExistingWindow(string targetPath)
     {
         string? procName = ExtractNormalizedProcessName(targetPath);
         if (string.IsNullOrWhiteSpace(procName)) return false;
 
-        var candidates = FindWindowCandidatesByProcessNameOrFamily(procName, includeHiddenMainWindows: false);
+        var candidates = FindWindowCandidatesByProcessNameOrFamily(procName, includeHiddenMainWindows: true)
+            .Where(c => c.IsVisible || c.IsMinimized || c.IsSafeDirectWakeWhenHidden)
+            .ToList();
         IntPtr best = SelectBestMainWindow(candidates);
         if (best == IntPtr.Zero) return false;
 
-        return ActivateWindowHandle(best);
+        return ActivateWindowHandle(best, showHidden: !Win32Interop.IsWindowVisible(best));
     }
 
     /// <summary>
@@ -586,7 +602,7 @@ public sealed class RunningProcessTrackerService
         return result;
     }
 
-    private static bool ActivateWindowHandle(IntPtr hwnd)
+    private static bool ActivateWindowHandle(IntPtr hwnd, bool showHidden = false)
     {
         if (hwnd == IntPtr.Zero) return false;
         try
@@ -595,6 +611,10 @@ public sealed class RunningProcessTrackerService
             {
                 Win32Interop.PostMessage(hwnd, Win32Interop.WM_SYSCOMMAND, (IntPtr)Win32Interop.SC_RESTORE, IntPtr.Zero);
                 Win32Interop.ShowWindow(hwnd, Win32Interop.SW_RESTORE);
+            }
+            else if (showHidden)
+            {
+                Win32Interop.ShowWindow(hwnd, Win32Interop.SW_SHOW);
             }
 
             _ = Win32Interop.AllowSetForegroundWindow(-1);
@@ -664,6 +684,7 @@ public sealed class RunningProcessTrackerService
                 return true;
 
             bool isTopMost = (exStyle & Win32Interop.WS_EX_TOPMOST) != 0;
+            string cls = Win32Interop.GetWindowClassName(hWnd);
             result.Add(new WindowCandidateInfo(
                 hWnd,
                 visible,
@@ -671,7 +692,8 @@ public sealed class RunningProcessTrackerService
                 isTopMost,
                 iconic ? Math.Max(rect.Width, 640) : rect.Width,
                 iconic ? Math.Max(rect.Height, 480) : rect.Height,
-                title));
+                title,
+                cls));
 
             return true;
         }, IntPtr.Zero);

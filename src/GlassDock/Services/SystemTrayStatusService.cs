@@ -39,6 +39,14 @@ internal sealed record NativeShellTrayUiaInfo(
     string? VolumeTooltip,
     HashSet<string> PromotedIconNames);
 
+public enum NativeTrayButtonKind
+{
+    OverflowChevron,
+    ImeSwitcher,
+    QuickSettings,
+    NotificationCalendar
+}
+
 /// <summary>
 /// Collects live Windows system tray status with 1:1 Windows 11 native parity:
 /// - Reads native Shell_TrayWnd UI Automation for exact IME ('中'/'英'), promoted tray icons, and rich tooltips
@@ -158,6 +166,192 @@ public sealed class SystemTrayStatusService
         _cachedTrayApps = ScanActiveTrayApps(_cachedUia.PromotedIconNames);
         _lastTrayAppsScanUtc = DateTime.UtcNow;
         return _cachedTrayApps;
+    }
+
+    /// <summary>
+    /// Directly invokes Windows 11's REAL native system tray button via UI Automation InvokePattern
+    /// (e.g., '^' Show Hidden Icons overflow flyout with 100% authentic Clash Verge / QQ / Steam icons &amp; native right-click menus,
+    /// IME input switcher, Quick Settings, or Notification Center).
+    /// </summary>
+    public bool InvokeNativeTrayButton(NativeTrayButtonKind kind, System.Windows.Point? anchorDip = null)
+    {
+        try
+        {
+            IntPtr taskbar = Win32Interop.FindWindow("Shell_TrayWnd", null);
+            if (taskbar == IntPtr.Zero) return false;
+
+            var root = AutomationElement.FromHandle(taskbar);
+            if (root is null) return false;
+
+            var buttons = root.FindAll(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
+            if (buttons is null) return false;
+
+            foreach (AutomationElement btn in buttons)
+            {
+                try
+                {
+                    string aid = btn.Current.AutomationId ?? string.Empty;
+                    if (!aid.Equals("SystemTrayIcon", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    string name = (btn.Current.Name ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Trim();
+                    bool match = kind switch
+                    {
+                        NativeTrayButtonKind.OverflowChevron =>
+                            name.Contains("显示隐藏的图标", StringComparison.OrdinalIgnoreCase) ||
+                            name.Contains("Show hidden icons", StringComparison.OrdinalIgnoreCase),
+                        NativeTrayButtonKind.ImeSwitcher =>
+                            name.Contains("输入指示", StringComparison.OrdinalIgnoreCase) ||
+                            name.Contains("Input Indicator", StringComparison.OrdinalIgnoreCase) ||
+                            name.Contains("托盘输入", StringComparison.OrdinalIgnoreCase),
+                        NativeTrayButtonKind.QuickSettings =>
+                            name.StartsWith("网络", StringComparison.OrdinalIgnoreCase) ||
+                            name.StartsWith("音量", StringComparison.OrdinalIgnoreCase) ||
+                            name.StartsWith("Network", StringComparison.OrdinalIgnoreCase) ||
+                            name.StartsWith("Volume", StringComparison.OrdinalIgnoreCase),
+                        NativeTrayButtonKind.NotificationCalendar =>
+                            name.StartsWith("时钟", StringComparison.OrdinalIgnoreCase) ||
+                            name.StartsWith("Clock", StringComparison.OrdinalIgnoreCase) ||
+                            name.Contains("通知", StringComparison.OrdinalIgnoreCase),
+                        _ => false
+                    };
+
+                    if (!match) continue;
+
+                    if (btn.TryGetCurrentPattern(InvokePattern.Pattern, out object patternObj) &&
+                        patternObj is InvokePattern inv)
+                    {
+                        inv.Invoke();
+                        if (kind == NativeTrayButtonKind.OverflowChevron && anchorDip.HasValue)
+                        {
+                            _ = RepositionNativeOverflowPopupAsync(anchorDip.Value);
+                        }
+                        return true;
+                    }
+                }
+                catch { }
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    public bool InvokePromotedNativeTrayIcon(string displayName)
+    {
+        if (string.IsNullOrWhiteSpace(displayName)) return false;
+        try
+        {
+            IntPtr taskbar = Win32Interop.FindWindow("Shell_TrayWnd", null);
+            if (taskbar == IntPtr.Zero) return false;
+            var root = AutomationElement.FromHandle(taskbar);
+            if (root is null) return false;
+
+            var buttons = root.FindAll(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.AutomationIdProperty, "NotifyItemIcon"));
+            if (buttons is null) return false;
+
+            foreach (AutomationElement btn in buttons)
+            {
+                try
+                {
+                    string name = (btn.Current.Name ?? string.Empty).Trim();
+                    if (name.Contains(displayName, StringComparison.OrdinalIgnoreCase) ||
+                        displayName.Contains(name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (btn.TryGetCurrentPattern(InvokePattern.Pattern, out object pat) && pat is InvokePattern inv)
+                        {
+                            inv.Invoke();
+                            return true;
+                        }
+                    }
+                }
+                catch { }
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private static async Task RepositionNativeOverflowPopupAsync(System.Windows.Point anchorDip)
+    {
+        try
+        {
+            IntPtr overflowHwnd = IntPtr.Zero;
+            for (int attempt = 0; attempt < 10; attempt++)
+            {
+                await Task.Delay(35);
+                overflowHwnd = Win32Interop.FindWindow("TopLevelWindowForOverflowXamlIsland", null);
+                if (overflowHwnd == IntPtr.Zero)
+                    overflowHwnd = Win32Interop.FindWindow("NotifyIconOverflowWindow", null);
+                if (overflowHwnd != IntPtr.Zero && Win32Interop.IsWindowVisible(overflowHwnd))
+                    break;
+            }
+
+            if (overflowHwnd == IntPtr.Zero || !Win32Interop.IsWindowVisible(overflowHwnd))
+                return;
+
+            if (!Win32Interop.GetWindowRect(overflowHwnd, out var rect) || rect.Width <= 10 || rect.Height <= 10)
+                return;
+
+            var wa = System.Windows.SystemParameters.WorkArea;
+            double sx = 1.0, sy = 1.0;
+            var disp = System.Windows.Application.Current?.Dispatcher;
+            if (disp is not null)
+            {
+                disp.Invoke(() =>
+                {
+                    System.Windows.Media.Visual? vis = System.Windows.Application.Current?.Windows.Count > 0
+                        ? System.Windows.Application.Current.Windows[0]
+                        : null;
+                    if (vis is not null)
+                    {
+                        var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(vis);
+                        if (dpi.DpiScaleX > 0) sx = dpi.DpiScaleX;
+                        if (dpi.DpiScaleY > 0) sy = dpi.DpiScaleY;
+                    }
+                });
+            }
+
+            int waL = (int)Math.Round(wa.Left * sx);
+            int waT = (int)Math.Round(wa.Top * sy);
+            int waR = (int)Math.Round(wa.Right * sx);
+            int waB = (int)Math.Round(wa.Bottom * sy);
+            int ax = (int)Math.Round(anchorDip.X * sx);
+            int ay = (int)Math.Round(anchorDip.Y * sy);
+
+            int targetX;
+            int targetY;
+            if (ax > waR - (int)(150 * sx))
+            {
+                targetX = Math.Max(waL + 8, ax - rect.Width - (int)(26 * sx));
+                targetY = Math.Clamp(ay - rect.Height / 2, waT + 8, waB - rect.Height - 8);
+            }
+            else if (ax < waL + (int)(150 * sx))
+            {
+                targetX = Math.Min(waR - rect.Width - 8, ax + (int)(26 * sx));
+                targetY = Math.Clamp(ay - rect.Height / 2, waT + 8, waB - rect.Height - 8);
+            }
+            else
+            {
+                targetX = Math.Clamp(ax - rect.Width / 2, waL + 8, waR - rect.Width - 8);
+                targetY = ay - rect.Height - (int)(18 * sy);
+                if (targetY < waT + 8)
+                    targetY = Math.Min(waB - rect.Height - 8, ay + (int)(26 * sy));
+            }
+
+            Win32Interop.SetWindowPos(
+                overflowHwnd,
+                Win32Interop.HWND_TOPMOST,
+                targetX,
+                targetY,
+                0,
+                0,
+                Win32Interop.SWP_NOSIZE | Win32Interop.SWP_NOACTIVATE | Win32Interop.SWP_SHOWWINDOW);
+        }
+        catch { }
     }
 
     /// <summary>

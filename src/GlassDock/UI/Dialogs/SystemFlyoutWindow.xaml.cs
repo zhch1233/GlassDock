@@ -516,6 +516,18 @@ public partial class SystemFlyoutWindow : Window
     private void SwitchTabPower_Click(object sender, RoutedEventArgs e) => SwitchToKind(SystemFlyoutKind.Power);
     private void SwitchTabClock_Click(object sender, RoutedEventArgs e) => SwitchToKind(SystemFlyoutKind.Clock);
 
+    private void OpenWin11QuickSettings_Click(object sender, RoutedEventArgs e)
+    {
+        Dismiss();
+        _ = Task.Run(() => new SystemTrayStatusService().InvokeNativeTrayButton(NativeTrayButtonKind.QuickSettings));
+    }
+
+    private void OpenWin11NotificationCenter_Click(object sender, RoutedEventArgs e)
+    {
+        Dismiss();
+        _ = Task.Run(() => new SystemTrayStatusService().InvokeNativeTrayButton(NativeTrayButtonKind.NotificationCalendar));
+    }
+
     private void OpenSoundSettings_Click(object sender, RoutedEventArgs e) => OpenSettingsUri("ms-settings:sound");
     private void OpenNetworkSettings_Click(object sender, RoutedEventArgs e) => OpenSettingsUri("ms-settings:network-wifi");
     private void OpenPowerSettings_Click(object sender, RoutedEventArgs e) => OpenSettingsUri("ms-settings:powersleep");

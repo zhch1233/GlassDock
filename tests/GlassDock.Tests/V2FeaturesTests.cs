@@ -390,6 +390,14 @@ public sealed class V2FeaturesTests
             new(new IntPtr(5), IsVisible: false, IsMinimized: false, IsTopMost: false, Width: 800, Height: 600, Title: "QQ")
         };
         Assert.Equal(new IntPtr(4), RunningProcessTrackerService.SelectBestMainWindow(qqCandidates));
+
+        // Verify Tauri/Clash Verge hidden main window is safe direct wake, while Electron QQNT hidden window wakes via single-instance exe
+        var clashHidden = new RunningProcessTrackerService.WindowCandidateInfo(
+            new IntPtr(10), IsVisible: false, IsMinimized: false, IsTopMost: false, Width: 1088, Height: 837, Title: "Clash Verge", ClassName: "Tauri Window");
+        var qqHidden = new RunningProcessTrackerService.WindowCandidateInfo(
+            new IntPtr(11), IsVisible: false, IsMinimized: false, IsTopMost: false, Width: 1120, Height: 784, Title: "QQ", ClassName: "Chrome_WidgetWin_1");
+        Assert.True(clashHidden.IsSafeDirectWakeWhenHidden);
+        Assert.False(qqHidden.IsSafeDirectWakeWhenHidden);
     }
 
     [Fact]

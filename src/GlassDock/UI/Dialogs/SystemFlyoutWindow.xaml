@@ -83,7 +83,10 @@
                            Visibility="Collapsed"/>
 
                 <Border Height="1" Background="#20FFFFFF" Margin="0,10,0,8"/>
-                <Button Content="更多声音设置与输出设备 ↗" Padding="8,5" FontSize="11.5" Click="OpenSoundSettings_Click"/>
+                <UniformGrid Columns="2">
+                    <Button Content="Win11 原生控制中心" Margin="0,0,4,0" Padding="6,5" FontSize="11.5" Click="OpenWin11QuickSettings_Click"/>
+                    <Button Content="更多声音设置 ↗" Margin="4,0,0,0" Padding="6,5" FontSize="11.5" Click="OpenSoundSettings_Click"/>
+                </UniformGrid>
             </StackPanel>
 
             <!-- ==================== 2. NETWORK & WI-FI FLYOUT ==================== -->
@@ -136,7 +139,10 @@
                            Visibility="Collapsed"/>
 
                 <Border Height="1" Background="#20FFFFFF" Margin="0,10,0,8"/>
-                <Button Content="更多网络和 Internet 设置 ↗" Padding="8,5" FontSize="11.5" Click="OpenNetworkSettings_Click"/>
+                <UniformGrid Columns="2">
+                    <Button Content="Win11 原生控制中心" Margin="0,0,4,0" Padding="6,5" FontSize="11.5" Click="OpenWin11QuickSettings_Click"/>
+                    <Button Content="更多网络设置 ↗" Margin="4,0,0,0" Padding="6,5" FontSize="11.5" Click="OpenNetworkSettings_Click"/>
+                </UniformGrid>
             </StackPanel>
 
             <!-- ==================== 3. POWER & BATTERY FLYOUT ==================== -->
@@ -213,7 +219,10 @@
                 <UniformGrid x:Name="CalendarDaysGrid" Columns="7" Rows="6"/>
 
                 <Border Height="1" Background="#20FFFFFF" Margin="0,10,0,8"/>
-                <Button Content="日期和时间设置 ↗" Padding="8,5" FontSize="11.5" Click="OpenDateTimeSettings_Click"/>
+                <UniformGrid Columns="2">
+                    <Button Content="Win11 原生通知中心" Margin="0,0,4,0" Padding="6,5" FontSize="11.5" Click="OpenWin11NotificationCenter_Click"/>
+                    <Button Content="日期和时间设置 ↗" Margin="4,0,0,0" Padding="6,5" FontSize="11.5" Click="OpenDateTimeSettings_Click"/>
+                </UniformGrid>
             </StackPanel>
         </StackPanel>
     </Border>
