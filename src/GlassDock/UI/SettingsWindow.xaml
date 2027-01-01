@@ -893,12 +893,28 @@
 
                         <Separator Background="#2B3447" Margin="0,0,0,10"/>
 
-                        <CheckBox x:Name="EnablePresetSwitchTriggerCheck"
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="320"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="多方案切换方式：" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,8,0"/>
+                            <ComboBox x:Name="PresetSwitchModeCombo" Grid.Column="1" SelectionChanged="PresetSwitchMode_Changed">
+                                <ComboBoxItem Content="仅手动点击（工具栏 ⇄ 按钮 / 右键 / 托盘）" Tag="ManualOnly"/>
+                                <ComboBoxItem Content="按键 / 鼠标连点快捷切换" Tag="HotkeyOrMouse"/>
+                                <ComboBoxItem Content="悬停工具栏时鼠标滚轮切换（上/下切套）" Tag="DockWheel"/>
+                                <ComboBoxItem Content="按键快捷切换 + 工具栏鼠标滚轮同时启用" Tag="HotkeyAndDockWheel"/>
+                            </ComboBox>
+                        </Grid>
+
+                        <CheckBox x:Name="OnlySwitchWhenVisibleCheck"
                                   Style="{StaticResource PillToggleStyle}"
-                                  Content="启用按键便捷切换全局工具栏项目显示方案（多于 1 套方案时生效，工作模式下循环切换）"
                                   Margin="0,0,0,8"
                                   Checked="PresetSwitchTriggerSetting_Changed"
-                                  Unchecked="PresetSwitchTriggerSetting_Changed"/>
+                                  Unchecked="PresetSwitchTriggerSetting_Changed">
+                            <TextBlock Text="仅允许在工具栏已被唤出显示时切换显示方案（工具栏隐藏时屏蔽切换快捷键，避免误触其他软件）" TextWrapping="Wrap"/>
+                        </CheckBox>
 
                         <StackPanel x:Name="PresetSwitchTriggerPanel">
                             <Grid Margin="0,0,0,6">

@@ -116,8 +116,20 @@ public sealed class AppSettings
 
     /// <summary>
     /// Enables a configurable hotkey/trigger to quickly cycle between saved GlobalItemSets.
+    /// Synchronized with PresetSwitchMode for backward compatibility.
     /// </summary>
     public bool EnablePresetSwitchTrigger { get; set; } = false;
+
+    /// <summary>
+    /// Selected input method for switching between multiple global toolbar item display presets.
+    /// </summary>
+    public PresetSwitchInputMode PresetSwitchMode { get; set; } = PresetSwitchInputMode.ManualOnly;
+
+    /// <summary>
+    /// When true, hotkey/mouse preset switching is ONLY allowed while the dock is currently summoned/visible.
+    /// When false, switching works anytime in Work Mode (and briefly reveals the dock to preview the new preset).
+    /// </summary>
+    public bool OnlySwitchPresetWhenDockVisible { get; set; } = true;
 
     /// <summary>
     /// Trigger configuration for switching the active global toolbar item preset (default: Ctrl + Alt + Tab).
@@ -189,6 +201,25 @@ public sealed class AppSettings
         PinnedItems = next.Items;
         return next;
     }
+
+    public GlobalItemPreset? CyclePreviousGlobalItemPreset()
+    {
+        if (GlobalItemSets.Count <= 1)
+            return GlobalItemSets.FirstOrDefault();
+
+        int idx = GlobalItemSets.FindIndex(s => s.Id.Equals(ActiveGlobalItemSetId, StringComparison.OrdinalIgnoreCase));
+        int prevIdx = idx <= 0 ? GlobalItemSets.Count - 1 : idx - 1;
+        var prev = GlobalItemSets[prevIdx];
+        ActiveGlobalItemSetId = prev.Id;
+        PinnedItems = prev.Items;
+        return prev;
+    }
+
+    public bool IsPresetSwitchHotkeyEnabled() =>
+        PresetSwitchMode is PresetSwitchInputMode.HotkeyOrMouse or PresetSwitchInputMode.HotkeyAndDockWheel;
+
+    public bool IsPresetSwitchWheelEnabled() =>
+        PresetSwitchMode is PresetSwitchInputMode.DockWheel or PresetSwitchInputMode.HotkeyAndDockWheel;
 
     /// <summary>
     /// Returns the effective active dock instances based on EnableMultiDock.
@@ -272,6 +303,13 @@ public sealed class AppSettings
             RequireAlt = true
         };
         PresetSwitchTrigger.Normalize();
+
+        // Backward compatibility sync between legacy EnablePresetSwitchTrigger and PresetSwitchMode
+        if (EnablePresetSwitchTrigger && PresetSwitchMode == PresetSwitchInputMode.ManualOnly)
+        {
+            PresetSwitchMode = PresetSwitchInputMode.HotkeyOrMouse;
+        }
+        EnablePresetSwitchTrigger = IsPresetSwitchHotkeyEnabled();
 
         PinnedItems ??= [];
         GlobalItemSets ??= [];
@@ -374,6 +412,8 @@ public sealed class AppSettings
             EnableAlwaysShowTrigger = EnableAlwaysShowTrigger,
             AlwaysShowTrigger = AlwaysShowTrigger.Clone(),
             EnablePresetSwitchTrigger = EnablePresetSwitchTrigger,
+            PresetSwitchMode = PresetSwitchMode,
+            OnlySwitchPresetWhenDockVisible = OnlySwitchPresetWhenDockVisible,
             PresetSwitchTrigger = PresetSwitchTrigger.Clone(),
             EdgeTriggerThicknessPx = EdgeTriggerThicknessPx,
             EdgeHoverDelayMs = EdgeHoverDelayMs,

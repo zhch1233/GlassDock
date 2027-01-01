@@ -70,3 +70,14 @@ public enum DockContentMode
     SharedGlobal = 0,
     Custom = 1
 }
+
+/// <summary>
+/// Controls how the user switches between multiple global toolbar item display presets.
+/// </summary>
+public enum PresetSwitchInputMode
+{
+    ManualOnly = 0,
+    HotkeyOrMouse = 1,
+    DockWheel = 2,
+    HotkeyAndDockWheel = 3
+}

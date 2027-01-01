@@ -197,7 +197,8 @@ public partial class SettingsWindow : Window
             UpdateSliderLabels();
 
             // Page 4: Global Items & Multi-Preset Display Sets
-            EnablePresetSwitchTriggerCheck.IsChecked = _draft.EnablePresetSwitchTrigger;
+            SelectComboByTag(PresetSwitchModeCombo, _draft.PresetSwitchMode.ToString());
+            OnlySwitchWhenVisibleCheck.IsChecked = _draft.OnlySwitchPresetWhenDockVisible;
             SelectComboByTag(PresetSwitchTypeCombo, _draft.PresetSwitchTrigger.TriggerType.ToString());
             PresetSwitchDoubleTapSlider.Value = _draft.PresetSwitchTrigger.DoubleTapIntervalMs;
             SelectComboByTag(PresetSwitchMouseBtnCombo, _draft.PresetSwitchTrigger.MouseButton.ToString());
@@ -595,7 +596,8 @@ public partial class SettingsWindow : Window
         _draft.AutoHideDelayMs = (int)Math.Round(AutoHideDelaySlider.Value);
         _draft.PersistOnActiveSummon = PersistOnActiveSummonCheck.IsChecked == true;
         _draft.EnableAlwaysShowTrigger = EnableAlwaysShowTriggerCheck.IsChecked == true;
-        _draft.EnablePresetSwitchTrigger = EnablePresetSwitchTriggerCheck.IsChecked == true;
+        _draft.OnlySwitchPresetWhenDockVisible = OnlySwitchWhenVisibleCheck.IsChecked == true;
+        _draft.EnablePresetSwitchTrigger = _draft.IsPresetSwitchHotkeyEnabled();
         _draft.StartMinimizedToTray = StartMinimizedCheck.IsChecked == true;
         _draft.RunStartupProfilesOnNormalLaunch = RunStartupProfilesOnNormalCheck.IsChecked == true;
         _draft.AutoCheckUpdatesOnStartup = AutoCheckUpdatesCheck.IsChecked == true;
@@ -1199,7 +1201,10 @@ public partial class SettingsWindow : Window
     // ==================== PAGE 4: GLOBAL ITEMS (MULTI-PRESET) ====================
     private void UpdatePresetSwitchTriggerUi()
     {
-        PresetSwitchTriggerPanel.IsEnabled = _draft.EnablePresetSwitchTrigger;
+        bool hotkeyEnabled = _draft.IsPresetSwitchHotkeyEnabled();
+        PresetSwitchTriggerPanel.Visibility = hotkeyEnabled ? Visibility.Visible : Visibility.Collapsed;
+        OnlySwitchWhenVisibleCheck.IsEnabled = hotkeyEnabled;
+
         var pType = _draft.PresetSwitchTrigger.TriggerType;
         PresetSwitchDoubleTapPanel.Visibility = pType == ActiveTriggerType.KeyDoubleTap ? Visibility.Visible : Visibility.Collapsed;
         PresetSwitchMousePanel.Visibility = pType == ActiveTriggerType.MouseMultiClick ? Visibility.Visible : Visibility.Collapsed;
@@ -1290,10 +1295,23 @@ public partial class SettingsWindow : Window
         ApplyDraftLive();
     }
 
+    private void PresetSwitchMode_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isLoadingUi || !IsLoaded) return;
+        if (PresetSwitchModeCombo.SelectedItem is ComboBoxItem ci &&
+            Enum.TryParse<PresetSwitchInputMode>(ci.Tag?.ToString(), out var mode))
+        {
+            _draft.PresetSwitchMode = mode;
+            _draft.EnablePresetSwitchTrigger = _draft.IsPresetSwitchHotkeyEnabled();
+            UpdatePresetSwitchTriggerUi();
+            ApplyDraftLive();
+        }
+    }
+
     private void PresetSwitchTriggerSetting_Changed(object sender, RoutedEventArgs e)
     {
         if (_isLoadingUi || !IsLoaded) return;
-        _draft.EnablePresetSwitchTrigger = EnablePresetSwitchTriggerCheck.IsChecked == true;
+        _draft.OnlySwitchPresetWhenDockVisible = OnlySwitchWhenVisibleCheck.IsChecked == true;
         UpdatePresetSwitchTriggerUi();
         ApplyDraftLive();
     }

@@ -216,6 +216,7 @@ public sealed class SettingsAndProfileTests
             Assert.Single(reloaded.PinnedItems);
             Assert.Equal("Terminal", reloaded.PinnedItems[0].Name);
             Assert.True(reloaded.EnablePresetSwitchTrigger);
+            Assert.Equal(PresetSwitchInputMode.HotkeyOrMouse, reloaded.PresetSwitchMode);
             Assert.Equal(0x09, reloaded.PresetSwitchTrigger.VirtualKeyCode);
         }
         finally
@@ -223,6 +224,38 @@ public sealed class SettingsAndProfileTests
             if (Directory.Exists(tempDir))
                 Directory.Delete(tempDir, recursive: true);
         }
+    }
+
+    [Fact]
+    public void PresetSwitchPolicy_EnforcesDockVisibleOnlySettingAndPreviousCycle()
+    {
+        var settings = AppSettings.CreateDefault();
+        settings.GlobalItemSets.Add(new GlobalItemPreset { Id = "work", Name = "开发", Items = [] });
+        settings.GlobalItemSets.Add(new GlobalItemPreset { Id = "media", Name = "剪辑", Items = [] });
+        settings.PresetSwitchMode = PresetSwitchInputMode.HotkeyAndDockWheel;
+        settings.OnlySwitchPresetWhenDockVisible = true;
+        settings.Mode = AppMode.Work;
+
+        // Hidden dock blocks trigger-based switch when OnlySwitchPresetWhenDockVisible = true
+        Assert.False(DockController.CanSwitchPresetNow(settings, anyDockCurrentlyVisible: false, invokedFromTrigger: true));
+        // Visible dock allows trigger-based switch
+        Assert.True(DockController.CanSwitchPresetNow(settings, anyDockCurrentlyVisible: true, invokedFromTrigger: true));
+        // Manual switch (UI/tray) still works when dock is hidden
+        Assert.True(DockController.CanSwitchPresetNow(settings, anyDockCurrentlyVisible: false, invokedFromTrigger: false));
+
+        // When OnlySwitchPresetWhenDockVisible = false, hidden dock allows trigger switch
+        settings.OnlySwitchPresetWhenDockVisible = false;
+        Assert.True(DockController.CanSwitchPresetNow(settings, anyDockCurrentlyVisible: false, invokedFromTrigger: true));
+
+        // Game mode always blocks switching
+        settings.Mode = AppMode.Game;
+        Assert.False(DockController.CanSwitchPresetNow(settings, anyDockCurrentlyVisible: true, invokedFromTrigger: true));
+        Assert.False(DockController.CanSwitchPresetNow(settings, anyDockCurrentlyVisible: true, invokedFromTrigger: false));
+
+        // Previous cycling wraps cleanly
+        settings.SwitchToGlobalItemPreset(settings.GlobalItemSets[0].Id);
+        var prev = settings.CyclePreviousGlobalItemPreset();
+        Assert.Equal("media", prev!.Id);
     }
 
     [Fact]

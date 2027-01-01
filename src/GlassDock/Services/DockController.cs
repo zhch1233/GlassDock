@@ -108,7 +108,7 @@ public sealed class DockController : IDisposable
 
         TriggerService.PresetSwitchTriggerActivated += () =>
         {
-            Application.Current?.Dispatcher.BeginInvoke(CycleNextGlobalItemPreset);
+            Application.Current?.Dispatcher.BeginInvoke(() => CycleGlobalItemPreset(step: 1, invokedFromTrigger: true));
         };
 
         _edgeHoverService.ConfiguredDockEdgeHovered += dockId =>
@@ -283,18 +283,46 @@ public sealed class DockController : IDisposable
         _settingsWindow?.SyncExternalSettings(CurrentSettings);
     }
 
-    public void CycleNextGlobalItemPreset()
+    /// <summary>
+    /// Pure policy helper deciding whether global display preset switching is permitted in the current state.
+    /// </summary>
+    public static bool CanSwitchPresetNow(AppSettings settings, bool anyDockCurrentlyVisible, bool invokedFromTrigger)
     {
-        if (_disposed || CurrentSettings.Mode == AppMode.Game) return;
-        if (CurrentSettings.GlobalItemSets.Count <= 1) return;
+        if (settings.Mode == AppMode.Game)
+            return false;
 
-        var next = CurrentSettings.CycleNextGlobalItemPreset();
-        if (next is null) return;
+        if (settings.GlobalItemSets.Count <= 1)
+            return false;
+
+        if (invokedFromTrigger && settings.OnlySwitchPresetWhenDockVisible && !anyDockCurrentlyVisible)
+            return false;
+
+        return true;
+    }
+
+    public void CycleNextGlobalItemPreset() => CycleGlobalItemPreset(step: 1, invokedFromTrigger: false);
+
+    public void CycleGlobalItemPreset(int step, bool invokedFromTrigger)
+    {
+        if (_disposed) return;
+
+        bool anyDockVisible = _dockWindows.Values.Any(w => w.IsCurrentlyShown);
+        if (!CanSwitchPresetNow(CurrentSettings, anyDockVisible, invokedFromTrigger))
+            return;
+
+        var switched = step >= 0
+            ? CurrentSettings.CycleNextGlobalItemPreset()
+            : CurrentSettings.CyclePreviousGlobalItemPreset();
+        if (switched is null) return;
 
         ApplyUpdatedSettings(CurrentSettings, persist: true);
         _settingsWindow?.SyncExternalSettings(CurrentSettings);
-        ShowAllDocksIfAllowed(wasExplicitlySummoned: true, initialGraceMs: 2200);
-        _trayService.ShowBalloon("已切换全局工具栏项目方案", $"当前显示方案：{next.Name}（{next.Items.Count} 项）");
+
+        if (anyDockVisible || !CurrentSettings.OnlySwitchPresetWhenDockVisible)
+        {
+            ShowAllDocksIfAllowed(wasExplicitlySummoned: true, initialGraceMs: 2200);
+        }
+        _trayService.ShowBalloon("已切换全局工具栏项目方案", $"当前显示方案：{switched.Name}（{switched.Items.Count} 项）");
     }
 
     public void SetAlwaysShowDock(bool alwaysShow)
@@ -588,7 +616,7 @@ public sealed class DockController : IDisposable
         win.EnterGameModeRequested += () => SwitchMode(AppMode.Game);
         win.ToggleAlwaysShowRequested += SetAlwaysShowDock;
         win.SwitchGlobalPresetRequested += SwitchGlobalItemPreset;
-        win.CycleGlobalPresetRequested += CycleNextGlobalItemPreset;
+        win.CycleGlobalPresetRequested += step => CycleGlobalItemPreset(step, invokedFromTrigger: false);
 
         return win;
     }

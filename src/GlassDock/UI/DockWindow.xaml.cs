@@ -62,7 +62,7 @@ public partial class DockWindow : Window
     public event Action? EnterGameModeRequested;
     public event Action<bool>? ToggleAlwaysShowRequested;
     public event Action<string>? SwitchGlobalPresetRequested;
-    public event Action? CycleGlobalPresetRequested;
+    public event Action<int>? CycleGlobalPresetRequested;
 
     public DockWindow(IconService iconService)
     {
@@ -458,7 +458,7 @@ public partial class DockWindow : Window
                 tooltip: $"当前项目方案：{activePreset.Name}（点击快速切换到下一套显示方案）",
                 textBrush: new SolidColorBrush(Color.FromRgb(126, 194, 255)),
                 hoverBg: hoverBg,
-                onClick: () => CycleGlobalPresetRequested?.Invoke()));
+                onClick: () => CycleGlobalPresetRequested?.Invoke(1)));
         }
 
         bool isAlwaysShown = _settings.AlwaysShowDock || _settings.SummonMode == SummonMode.AlwaysVisible;
@@ -919,6 +919,23 @@ public partial class DockWindow : Window
     private void DockScrollViewer_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
         bool isVertical = _activePosition is DockPosition.Left or DockPosition.Right;
+        bool hasOverflow = isVertical
+            ? DockScrollViewer.ScrollableHeight > 1
+            : DockScrollViewer.ScrollableWidth > 1;
+
+        bool canWheelSwitch =
+            _settings.IsPresetSwitchWheelEnabled() &&
+            _dockConfig.ContentMode == DockContentMode.SharedGlobal &&
+            _settings.GlobalItemSets.Count > 1 &&
+            (!hasOverflow || (Keyboard.Modifiers & ModifierKeys.Control) != 0);
+
+        if (canWheelSwitch && e.Delta != 0)
+        {
+            CycleGlobalPresetRequested?.Invoke(e.Delta < 0 ? 1 : -1);
+            e.Handled = true;
+            return;
+        }
+
         if (isVertical)
         {
             DockScrollViewer.ScrollToVerticalOffset(DockScrollViewer.VerticalOffset - e.Delta * 0.45);

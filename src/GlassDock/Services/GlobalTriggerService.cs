@@ -65,7 +65,7 @@ public sealed class GlobalTriggerService : IDisposable
             (settings.PersistOnActiveSummon && settings.SummonMode == SummonMode.AlwaysVisible);
 
         bool listenAlwaysShow = settings.EnableAlwaysShowTrigger;
-        bool listenPresetSwitch = settings.EnablePresetSwitchTrigger && settings.GlobalItemSets.Count > 1;
+        bool listenPresetSwitch = settings.IsPresetSwitchHotkeyEnabled() && settings.GlobalItemSets.Count > 1;
 
         _summonEvaluator.IsEnabled = listenSummon;
         _alwaysShowEvaluator.IsEnabled = listenAlwaysShow;
