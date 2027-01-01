@@ -106,6 +106,11 @@ public sealed class DockController : IDisposable
             Application.Current?.Dispatcher.BeginInvoke(OnAlwaysShowTriggerActivated);
         };
 
+        TriggerService.PresetSwitchTriggerActivated += () =>
+        {
+            Application.Current?.Dispatcher.BeginInvoke(CycleNextGlobalItemPreset);
+        };
+
         _edgeHoverService.ConfiguredDockEdgeHovered += dockId =>
         {
             Application.Current?.Dispatcher.BeginInvoke(() => OnConfiguredDockEdgeHovered(dockId));
@@ -139,6 +144,11 @@ public sealed class DockController : IDisposable
         _trayService.SwitchModeRequested += mode =>
         {
             Application.Current?.Dispatcher.BeginInvoke(() => SwitchMode(mode));
+        };
+
+        _trayService.SwitchGlobalPresetRequested += presetId =>
+        {
+            Application.Current?.Dispatcher.BeginInvoke(() => SwitchGlobalItemPreset(presetId));
         };
 
         _trayService.RunProfileRequested += profileId =>
@@ -261,6 +271,30 @@ public sealed class DockController : IDisposable
             if (_disposed) return;
             await RunProfileByIdAsync(profile.Id);
         }
+    }
+
+    public void SwitchGlobalItemPreset(string presetId)
+    {
+        if (_disposed) return;
+        var switched = CurrentSettings.SwitchToGlobalItemPreset(presetId);
+        if (switched is null) return;
+
+        ApplyUpdatedSettings(CurrentSettings, persist: true);
+        _settingsWindow?.SyncExternalSettings(CurrentSettings);
+    }
+
+    public void CycleNextGlobalItemPreset()
+    {
+        if (_disposed || CurrentSettings.Mode == AppMode.Game) return;
+        if (CurrentSettings.GlobalItemSets.Count <= 1) return;
+
+        var next = CurrentSettings.CycleNextGlobalItemPreset();
+        if (next is null) return;
+
+        ApplyUpdatedSettings(CurrentSettings, persist: true);
+        _settingsWindow?.SyncExternalSettings(CurrentSettings);
+        ShowAllDocksIfAllowed(wasExplicitlySummoned: true, initialGraceMs: 2200);
+        _trayService.ShowBalloon("已切换全局工具栏项目方案", $"当前显示方案：{next.Name}（{next.Items.Count} 项）");
     }
 
     public void SetAlwaysShowDock(bool alwaysShow)
@@ -553,6 +587,8 @@ public sealed class DockController : IDisposable
         win.OpenSettingsRequested += () => OpenSettingsWindow();
         win.EnterGameModeRequested += () => SwitchMode(AppMode.Game);
         win.ToggleAlwaysShowRequested += SetAlwaysShowDock;
+        win.SwitchGlobalPresetRequested += SwitchGlobalItemPreset;
+        win.CycleGlobalPresetRequested += CycleNextGlobalItemPreset;
 
         return win;
     }

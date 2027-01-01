@@ -61,6 +61,8 @@ public partial class DockWindow : Window
     public event Action? OpenSettingsRequested;
     public event Action? EnterGameModeRequested;
     public event Action<bool>? ToggleAlwaysShowRequested;
+    public event Action<string>? SwitchGlobalPresetRequested;
+    public event Action? CycleGlobalPresetRequested;
 
     public DockWindow(IconService iconService)
     {
@@ -447,7 +449,18 @@ public partial class DockWindow : Window
             }
         }
 
-        // 4. Quick Controls: Always-Visible Pin toggle + Game Mode toggle + Settings
+        // 4. Quick Controls: Global Preset Cycle (when 2+ presets) + Always-Visible Pin toggle + Game Mode toggle + Settings
+        if (_dockConfig.ContentMode == DockContentMode.SharedGlobal && _settings.GlobalItemSets.Count > 1)
+        {
+            var activePreset = _settings.GetActiveGlobalItemPreset();
+            ControlsPanel.Children.Add(CreateUtilityButton(
+                glyph: "⇄",
+                tooltip: $"当前项目方案：{activePreset.Name}（点击快速切换到下一套显示方案）",
+                textBrush: new SolidColorBrush(Color.FromRgb(126, 194, 255)),
+                hoverBg: hoverBg,
+                onClick: () => CycleGlobalPresetRequested?.Invoke()));
+        }
+
         bool isAlwaysShown = _settings.AlwaysShowDock || _settings.SummonMode == SummonMode.AlwaysVisible;
         ControlsPanel.Children.Add(CreateUtilityButton(
             glyph: isAlwaysShown ? "📌" : "📍",
@@ -769,6 +782,24 @@ public partial class DockWindow : Window
         var removeMi = new MenuItem { Header = "从工具栏移除" };
         removeMi.Click += (_, _) => ItemRemoveRequested?.Invoke(_dockConfig.Id, item);
         menu.Items.Add(removeMi);
+
+        if (_dockConfig.ContentMode == DockContentMode.SharedGlobal && _settings.GlobalItemSets.Count > 1)
+        {
+            var switchSub = new MenuItem { Header = "切换全局项目方案" };
+            foreach (var preset in _settings.GlobalItemSets)
+            {
+                string pid = preset.Id;
+                var subMi = new MenuItem
+                {
+                    Header = $"{preset.Name} ({preset.Items.Count} 项)",
+                    IsCheckable = true,
+                    IsChecked = preset.Id.Equals(_settings.ActiveGlobalItemSetId, StringComparison.OrdinalIgnoreCase)
+                };
+                subMi.Click += (_, _) => SwitchGlobalPresetRequested?.Invoke(pid);
+                switchSub.Items.Add(subMi);
+            }
+            menu.Items.Add(switchSub);
+        }
 
         var settingsMi = new MenuItem { Header = "打开设置..." };
         settingsMi.Click += (_, _) => OpenSettingsRequested?.Invoke();

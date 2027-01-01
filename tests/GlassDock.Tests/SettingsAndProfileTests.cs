@@ -154,6 +154,78 @@ public sealed class SettingsAndProfileTests
     }
 
     [Fact]
+    public void GlobalItemPresets_MigrateLegacyPinnedItems_SwitchAndCyclePersistently()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "GlassDockPresets_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var svc = new SettingsService(tempDir);
+
+            // Simulate legacy settings without GlobalItemSets
+            var legacy = new AppSettings
+            {
+                PinnedItems = [new DockItem { Name = "Explorer", TargetPath = "explorer.exe", Kind = DockItemKind.Tool }],
+                GlobalItemSets = []
+            };
+            legacy.Normalize();
+            Assert.Single(legacy.GlobalItemSets);
+            Assert.Single(legacy.PinnedItems);
+
+            // Add second & third display presets + enable hotkey switching
+            var codingSet = new GlobalItemPreset
+            {
+                Id = "coding",
+                Name = "开发工作",
+                Items = [new DockItem { Name = "Terminal", TargetPath = "powershell.exe", Kind = DockItemKind.Tool }]
+            };
+            var mediaSet = new GlobalItemPreset
+            {
+                Id = "media",
+                Name = "影音创作",
+                Items = [new DockItem { Name = "Notes", TargetPath = "notepad.exe", Kind = DockItemKind.Tool }]
+            };
+            legacy.GlobalItemSets.Add(codingSet);
+            legacy.GlobalItemSets.Add(mediaSet);
+            legacy.EnablePresetSwitchTrigger = true;
+            legacy.PresetSwitchTrigger = new TriggerConfig
+            {
+                TriggerType = ActiveTriggerType.KeyCombo,
+                VirtualKeyCode = 0x09,
+                RequireCtrl = true,
+                RequireAlt = true
+            };
+
+            var next1 = legacy.CycleNextGlobalItemPreset();
+            Assert.Equal("coding", next1!.Id);
+            Assert.Equal("Terminal", legacy.PinnedItems[0].Name);
+
+            var next2 = legacy.CycleNextGlobalItemPreset();
+            Assert.Equal("media", next2!.Id);
+            Assert.Equal("Notes", legacy.PinnedItems[0].Name);
+
+            var wrap = legacy.CycleNextGlobalItemPreset();
+            Assert.Equal("Explorer", legacy.PinnedItems[0].Name);
+
+            // Save & reload round-trip
+            legacy.SwitchToGlobalItemPreset("coding");
+            svc.Save(legacy);
+            var reloaded = svc.Load();
+
+            Assert.Equal(3, reloaded.GlobalItemSets.Count);
+            Assert.Equal("coding", reloaded.ActiveGlobalItemSetId);
+            Assert.Single(reloaded.PinnedItems);
+            Assert.Equal("Terminal", reloaded.PinnedItems[0].Name);
+            Assert.True(reloaded.EnablePresetSwitchTrigger);
+            Assert.Equal(0x09, reloaded.PresetSwitchTrigger.VirtualKeyCode);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void LiveWindowsIntegration_StartupScannerAndFrequentReaderRunWithoutThrowing()
     {
         var scanner = new StartupScannerService();

@@ -855,21 +855,116 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- ==================== PAGE 4: GLOBAL PINNED ITEMS ==================== -->
+            <!-- ==================== PAGE 4: GLOBAL PINNED ITEMS (MULTI-PRESET) ==================== -->
             <Grid x:Name="PageItems" Visibility="Collapsed">
                 <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
 
-                <StackPanel Grid.Row="0" Margin="0,0,0,12">
-                    <TextBlock Text="全局工具栏快捷项目" FontSize="21" FontWeight="Bold" Margin="0,0,0,4"/>
-                    <TextBlock Text="添加常用工具、应用、文件或文件夹。你也可以直接把文件或文件夹拖放到悬浮工具栏上。"
+                <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                    <TextBlock Text="全局工具栏项目（支持多套显示方案与按键切换）" FontSize="21" FontWeight="Bold" Margin="0,0,0,4"/>
+                    <TextBlock Text="可为全局工具栏配置多套不同场景的项目显示方案（如日常/开发/剪辑），并可选启用按键一键循环切换。"
                                Foreground="{StaticResource TextSecondaryBrush}" FontSize="12.5"/>
                 </StackPanel>
 
-                <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
+                <!-- Multi-Preset Selector & Hotkey Switcher Card -->
+                <Border Grid.Row="1" Style="{StaticResource SettingsCardStyle}" Padding="14,12">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="210"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="当前显示方案：" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,6,0"/>
+                            <ComboBox x:Name="GlobalPresetCombo" Grid.Column="1" DisplayMemberPath="DisplaySummary" SelectionChanged="GlobalPresetCombo_SelectionChanged"/>
+                            <TextBox x:Name="GlobalPresetNameBox" Grid.Column="3" ToolTip="修改当前显示方案名称" TextChanged="GlobalPresetNameBox_TextChanged"/>
+                            <StackPanel Grid.Column="4" Orientation="Horizontal" Margin="8,0,0,0">
+                                <Button Content="+ 新建方案" Style="{StaticResource AccentButtonStyle}" Margin="0,0,6,0" Click="GlobalPresetAdd_Click"/>
+                                <Button Content="复制" Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,0" Click="GlobalPresetDuplicate_Click"/>
+                                <Button Content="删除" Style="{StaticResource DangerButtonStyle}" Click="GlobalPresetDelete_Click"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <Separator Background="#2B3447" Margin="0,0,0,10"/>
+
+                        <CheckBox x:Name="EnablePresetSwitchTriggerCheck"
+                                  Style="{StaticResource PillToggleStyle}"
+                                  Content="启用按键便捷切换全局工具栏项目显示方案（多于 1 套方案时生效，工作模式下循环切换）"
+                                  Margin="0,0,0,8"
+                                  Checked="PresetSwitchTriggerSetting_Changed"
+                                  Unchecked="PresetSwitchTriggerSetting_Changed"/>
+
+                        <StackPanel x:Name="PresetSwitchTriggerPanel">
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="200"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <ComboBox x:Name="PresetSwitchTypeCombo" Grid.Column="0" SelectionChanged="PresetSwitchType_Changed">
+                                    <ComboBoxItem Content="单次按下某个键位" Tag="SingleKey"/>
+                                    <ComboBoxItem Content="按下组合键" Tag="KeyCombo"/>
+                                    <ComboBoxItem Content="某个键位双击" Tag="KeyDoubleTap"/>
+                                    <ComboBoxItem Content="鼠标多次点击" Tag="MouseMultiClick"/>
+                                </ComboBox>
+
+                                <Border Grid.Column="2" Background="#141923" BorderBrush="#354057" BorderThickness="1" CornerRadius="6" Padding="10,5">
+                                    <TextBlock x:Name="PresetSwitchSummaryText" Text="组合键: Ctrl + Alt + Tab" VerticalAlignment="Center" Foreground="#8EC5FF" FontWeight="SemiBold"/>
+                                </Border>
+
+                                <Button x:Name="CapturePresetSwitchButton" Grid.Column="3" Content="录制切换键..." Style="{StaticResource AccentButtonStyle}" Margin="8,0,0,0" Click="CapturePresetSwitchHotkey_Click"/>
+                            </Grid>
+
+                            <Grid x:Name="PresetSwitchDoubleTapPanel" Margin="0,2,0,4" Visibility="Collapsed">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="160"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="66"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="双击判定间隔 (ms)" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
+                                <Slider x:Name="PresetSwitchDoubleTapSlider" Grid.Column="1" Minimum="180" Maximum="900" Value="380" VerticalAlignment="Center" ValueChanged="PresetSwitchDetail_Changed"/>
+                                <TextBlock x:Name="PresetSwitchDoubleTapVal" Grid.Column="2" Text="380 ms" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12"/>
+                            </Grid>
+
+                            <Grid x:Name="PresetSwitchMousePanel" Margin="0,2,0,4" Visibility="Collapsed">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="130"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="PresetSwitchMouseBtnCombo" Grid.Column="0" SelectionChanged="PresetSwitchDetail_Changed">
+                                    <ComboBoxItem Content="鼠标中键" Tag="Middle"/>
+                                    <ComboBoxItem Content="鼠标侧键 1 (后退)" Tag="XButton1"/>
+                                    <ComboBoxItem Content="鼠标侧键 2 (前进)" Tag="XButton2"/>
+                                    <ComboBoxItem Content="鼠标右键" Tag="Right"/>
+                                    <ComboBoxItem Content="鼠标左键" Tag="Left"/>
+                                </ComboBox>
+                                <ComboBox x:Name="PresetSwitchMouseCountCombo" Grid.Column="2" SelectionChanged="PresetSwitchDetail_Changed">
+                                    <ComboBoxItem Content="连点 2 次" Tag="2"/>
+                                    <ComboBoxItem Content="连点 3 次" Tag="3"/>
+                                    <ComboBoxItem Content="连点 4 次" Tag="4"/>
+                                    <ComboBoxItem Content="连点 5 次" Tag="5"/>
+                                </ComboBox>
+                                <StackPanel Grid.Column="4" VerticalAlignment="Center">
+                                    <TextBlock x:Name="PresetSwitchMouseIntervalLabel" Text="窗口: 450 ms" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11"/>
+                                    <Slider x:Name="PresetSwitchMouseIntervalSlider" Minimum="200" Maximum="1200" Value="450" ValueChanged="PresetSwitchDetail_Changed"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,10">
                     <Button Content="+ 添加应用/文件/文件夹" Style="{StaticResource AccentButtonStyle}" Margin="0,0,8,0" Click="GlobalItemAdd_Click"/>
                     <Button Content="📱 拉取本机应用" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="GlobalItemPickApps_Click"/>
                     <Button Content="编辑" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="GlobalItemEdit_Click"/>
@@ -879,7 +974,7 @@
                     <Button Content="移除" Style="{StaticResource DangerButtonStyle}" Click="GlobalItemRemove_Click"/>
                 </StackPanel>
 
-                <DataGrid x:Name="GlobalItemsGrid" Grid.Row="2" Style="{StaticResource DarkDataGridStyle}">
+                <DataGrid x:Name="GlobalItemsGrid" Grid.Row="3" Style="{StaticResource DarkDataGridStyle}">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="顺序" Binding="{Binding Order}" Width="56"/>
                         <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="160"/>

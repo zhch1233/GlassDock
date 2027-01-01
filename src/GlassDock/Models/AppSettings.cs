@@ -114,6 +114,24 @@ public sealed class AppSettings
         RequireWin = false
     };
 
+    /// <summary>
+    /// Enables a configurable hotkey/trigger to quickly cycle between saved GlobalItemSets.
+    /// </summary>
+    public bool EnablePresetSwitchTrigger { get; set; } = false;
+
+    /// <summary>
+    /// Trigger configuration for switching the active global toolbar item preset (default: Ctrl + Alt + Tab).
+    /// </summary>
+    public TriggerConfig PresetSwitchTrigger { get; set; } = new()
+    {
+        TriggerType = ActiveTriggerType.KeyCombo,
+        VirtualKeyCode = 0x09, // Tab
+        RequireCtrl = true,
+        RequireAlt = true,
+        RequireShift = false,
+        RequireWin = false
+    };
+
     // Edge hover behavior
     public int EdgeTriggerThicknessPx { get; set; } = 6;
     public int EdgeHoverDelayMs { get; set; } = 120;
@@ -131,9 +149,46 @@ public sealed class AppSettings
     public bool FrequentIncludeFolders { get; set; } = true;
     public bool FrequentIncludeFiles { get; set; } = true;
 
-    // Shared global shortcuts & launch profiles
+    // Shared global shortcuts (active preset synced into PinnedItems) & multi-preset sets
+    public string ActiveGlobalItemSetId { get; set; } = "default-set";
+    public List<GlobalItemPreset> GlobalItemSets { get; set; } = [];
     public List<DockItem> PinnedItems { get; set; } = [];
     public List<LaunchProfile> LaunchProfiles { get; set; } = [];
+
+    public GlobalItemPreset GetActiveGlobalItemPreset()
+    {
+        var active = GlobalItemSets.FirstOrDefault(s => s.Id.Equals(ActiveGlobalItemSetId, StringComparison.OrdinalIgnoreCase))
+                     ?? GlobalItemSets.FirstOrDefault();
+        if (active is null)
+        {
+            active = new GlobalItemPreset { Id = "default-set", Name = "默认显示方案", Items = PinnedItems };
+            GlobalItemSets.Add(active);
+            ActiveGlobalItemSetId = active.Id;
+        }
+        return active;
+    }
+
+    public GlobalItemPreset? SwitchToGlobalItemPreset(string presetId)
+    {
+        var target = GlobalItemSets.FirstOrDefault(s => s.Id.Equals(presetId, StringComparison.OrdinalIgnoreCase));
+        if (target is null) return null;
+        ActiveGlobalItemSetId = target.Id;
+        PinnedItems = target.Items;
+        return target;
+    }
+
+    public GlobalItemPreset? CycleNextGlobalItemPreset()
+    {
+        if (GlobalItemSets.Count <= 1)
+            return GlobalItemSets.FirstOrDefault();
+
+        int idx = GlobalItemSets.FindIndex(s => s.Id.Equals(ActiveGlobalItemSetId, StringComparison.OrdinalIgnoreCase));
+        int nextIdx = (idx + 1) % GlobalItemSets.Count;
+        var next = GlobalItemSets[nextIdx];
+        ActiveGlobalItemSetId = next.Id;
+        PinnedItems = next.Items;
+        return next;
+    }
 
     /// <summary>
     /// Returns the effective active dock instances based on EnableMultiDock.
@@ -209,13 +264,37 @@ public sealed class AppSettings
         };
         AlwaysShowTrigger.Normalize();
 
-        PinnedItems ??= [];
-        for (int i = 0; i < PinnedItems.Count; i++)
+        PresetSwitchTrigger ??= new TriggerConfig
         {
-            PinnedItems[i].Order = i;
-            if (string.IsNullOrWhiteSpace(PinnedItems[i].Id))
-                PinnedItems[i].Id = Guid.NewGuid().ToString("N");
+            TriggerType = ActiveTriggerType.KeyCombo,
+            VirtualKeyCode = 0x09,
+            RequireCtrl = true,
+            RequireAlt = true
+        };
+        PresetSwitchTrigger.Normalize();
+
+        PinnedItems ??= [];
+        GlobalItemSets ??= [];
+
+        if (GlobalItemSets.Count == 0)
+        {
+            GlobalItemSets.Add(new GlobalItemPreset
+            {
+                Id = string.IsNullOrWhiteSpace(ActiveGlobalItemSetId) ? "default-set" : ActiveGlobalItemSetId,
+                Name = "默认显示方案",
+                Items = PinnedItems.Select(x => x.Clone()).ToList()
+            });
         }
+
+        foreach (var set in GlobalItemSets)
+        {
+            set.Normalize();
+        }
+
+        var activeSet = GlobalItemSets.FirstOrDefault(s => s.Id.Equals(ActiveGlobalItemSetId, StringComparison.OrdinalIgnoreCase))
+                        ?? GlobalItemSets[0];
+        ActiveGlobalItemSetId = activeSet.Id;
+        PinnedItems = activeSet.Items;
 
         Docks ??= [];
         if (Docks.Count == 0)
@@ -258,54 +337,63 @@ public sealed class AppSettings
         }
     }
 
-    public AppSettings Clone() => new()
+    public AppSettings Clone()
     {
-        SchemaVersion = SchemaVersion,
-        Position = Position,
-        MonitorIndex = MonitorIndex,
-        EdgeOffsetPx = EdgeOffsetPx,
-        AvoidNativeTaskbar = AvoidNativeTaskbar,
-        TaskbarExtraGapPx = TaskbarExtraGapPx,
-        AlwaysShowDock = AlwaysShowDock,
-        ActiveThemeId = ActiveThemeId,
-        CustomTheme = CustomTheme?.Clone(),
-        HasPromptedAutoStart = HasPromptedAutoStart,
-        RunStartupProfilesOnNormalLaunch = RunStartupProfilesOnNormalLaunch,
-        EnableAdaptiveEdgeSummon = EnableAdaptiveEdgeSummon,
-        AdaptiveFollowCursorPosition = AdaptiveFollowCursorPosition,
-        EnableMultiDock = EnableMultiDock,
-        Docks = Docks.Select(d => d.Clone()).ToList(),
-        IconSize = IconSize,
-        DockScale = DockScale,
-        Opacity = Opacity,
-        GlassFillOpacity = GlassFillOpacity,
-        BorderOpacity = BorderOpacity,
-        CornerRadius = CornerRadius,
-        Theme = Theme,
-        ShowLabels = ShowLabels,
-        EnableHoverZoom = EnableHoverZoom,
-        Mode = Mode,
-        AllowFloatAboveNonFullscreen = AllowFloatAboveNonFullscreen,
-        AllowFloatAboveBorderlessFullscreen = AllowFloatAboveBorderlessFullscreen,
-        SummonMode = SummonMode,
-        Trigger = Trigger.Clone(),
-        PersistOnActiveSummon = PersistOnActiveSummon,
-        EnableAlwaysShowTrigger = EnableAlwaysShowTrigger,
-        AlwaysShowTrigger = AlwaysShowTrigger.Clone(),
-        EdgeTriggerThicknessPx = EdgeTriggerThicknessPx,
-        EdgeHoverDelayMs = EdgeHoverDelayMs,
-        AutoHideDelayMs = AutoHideDelayMs,
-        AutoStartWithWindows = AutoStartWithWindows,
-        StartMinimizedToTray = StartMinimizedToTray,
-        AutoCheckUpdatesOnStartup = AutoCheckUpdatesOnStartup,
-        EnableFrequentItems = EnableFrequentItems,
-        FrequentMaxCount = FrequentMaxCount,
-        FrequentIncludeApps = FrequentIncludeApps,
-        FrequentIncludeFolders = FrequentIncludeFolders,
-        FrequentIncludeFiles = FrequentIncludeFiles,
-        PinnedItems = PinnedItems.Select(x => x.Clone()).ToList(),
-        LaunchProfiles = LaunchProfiles.Select(p => p.Clone()).ToList()
-    };
+        var copy = new AppSettings
+        {
+            SchemaVersion = SchemaVersion,
+            Position = Position,
+            MonitorIndex = MonitorIndex,
+            EdgeOffsetPx = EdgeOffsetPx,
+            AvoidNativeTaskbar = AvoidNativeTaskbar,
+            TaskbarExtraGapPx = TaskbarExtraGapPx,
+            AlwaysShowDock = AlwaysShowDock,
+            ActiveThemeId = ActiveThemeId,
+            CustomTheme = CustomTheme?.Clone(),
+            HasPromptedAutoStart = HasPromptedAutoStart,
+            RunStartupProfilesOnNormalLaunch = RunStartupProfilesOnNormalLaunch,
+            EnableAdaptiveEdgeSummon = EnableAdaptiveEdgeSummon,
+            AdaptiveFollowCursorPosition = AdaptiveFollowCursorPosition,
+            EnableMultiDock = EnableMultiDock,
+            Docks = Docks.Select(d => d.Clone()).ToList(),
+            IconSize = IconSize,
+            DockScale = DockScale,
+            Opacity = Opacity,
+            GlassFillOpacity = GlassFillOpacity,
+            BorderOpacity = BorderOpacity,
+            CornerRadius = CornerRadius,
+            Theme = Theme,
+            ShowLabels = ShowLabels,
+            EnableHoverZoom = EnableHoverZoom,
+            Mode = Mode,
+            AllowFloatAboveNonFullscreen = AllowFloatAboveNonFullscreen,
+            AllowFloatAboveBorderlessFullscreen = AllowFloatAboveBorderlessFullscreen,
+            SummonMode = SummonMode,
+            Trigger = Trigger.Clone(),
+            PersistOnActiveSummon = PersistOnActiveSummon,
+            EnableAlwaysShowTrigger = EnableAlwaysShowTrigger,
+            AlwaysShowTrigger = AlwaysShowTrigger.Clone(),
+            EnablePresetSwitchTrigger = EnablePresetSwitchTrigger,
+            PresetSwitchTrigger = PresetSwitchTrigger.Clone(),
+            EdgeTriggerThicknessPx = EdgeTriggerThicknessPx,
+            EdgeHoverDelayMs = EdgeHoverDelayMs,
+            AutoHideDelayMs = AutoHideDelayMs,
+            AutoStartWithWindows = AutoStartWithWindows,
+            StartMinimizedToTray = StartMinimizedToTray,
+            AutoCheckUpdatesOnStartup = AutoCheckUpdatesOnStartup,
+            EnableFrequentItems = EnableFrequentItems,
+            FrequentMaxCount = FrequentMaxCount,
+            FrequentIncludeApps = FrequentIncludeApps,
+            FrequentIncludeFolders = FrequentIncludeFolders,
+            FrequentIncludeFiles = FrequentIncludeFiles,
+            ActiveGlobalItemSetId = ActiveGlobalItemSetId,
+            GlobalItemSets = GlobalItemSets.Select(s => s.Clone()).ToList(),
+            PinnedItems = PinnedItems.Select(x => x.Clone()).ToList(),
+            LaunchProfiles = LaunchProfiles.Select(p => p.Clone()).ToList()
+        };
+        copy.Normalize();
+        return copy;
+    }
 
     public static AppSettings CreateDefault()
     {

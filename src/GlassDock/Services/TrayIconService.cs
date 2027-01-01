@@ -21,6 +21,7 @@ public sealed class TrayIconService : IDisposable
     public event Action? ToggleDockVisibilityRequested;
     public event Action<bool>? ToggleAlwaysShowRequested;
     public event Action<AppMode>? SwitchModeRequested;
+    public event Action<string>? SwitchGlobalPresetRequested;
     public event Action<string>? RunProfileRequested;
     public event Action? ExitRequested;
 
@@ -97,6 +98,23 @@ public sealed class TrayIconService : IDisposable
         menu.Items.Add(gameModeItem);
 
         menu.Items.Add(new ToolStripSeparator());
+
+        // Global item display presets switcher
+        if (settings.GlobalItemSets.Count > 1)
+        {
+            var presetMenu = new ToolStripMenuItem("切换全局工具栏项目方案");
+            foreach (var set in settings.GlobalItemSets)
+            {
+                string setId = set.Id;
+                var sItem = new ToolStripMenuItem($"{set.Name} ({set.Items.Count} 项)")
+                {
+                    Checked = set.Id.Equals(settings.ActiveGlobalItemSetId, StringComparison.OrdinalIgnoreCase)
+                };
+                sItem.Click += (_, _) => SwitchGlobalPresetRequested?.Invoke(setId);
+                presetMenu.DropDownItems.Add(sItem);
+            }
+            menu.Items.Add(presetMenu);
+        }
 
         // Quick launch profiles submenu
         var profilesMenu = new ToolStripMenuItem("一键启动方案");

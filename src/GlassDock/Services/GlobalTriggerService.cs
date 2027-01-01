@@ -14,6 +14,7 @@ public sealed class GlobalTriggerService : IDisposable
 {
     private readonly TriggerEvaluator _summonEvaluator = new();
     private readonly TriggerEvaluator _alwaysShowEvaluator = new();
+    private readonly TriggerEvaluator _presetSwitchEvaluator = new();
     private readonly Win32Interop.LowLevelProc _keyboardProc;
     private readonly Win32Interop.LowLevelProc _mouseProc;
 
@@ -24,6 +25,7 @@ public sealed class GlobalTriggerService : IDisposable
 
     public event Action? TriggerActivated;
     public event Action? AlwaysShowTriggerActivated;
+    public event Action? PresetSwitchTriggerActivated;
 
     public GlobalTriggerService()
     {
@@ -39,17 +41,20 @@ public sealed class GlobalTriggerService : IDisposable
         _suspendedForCapture = suspend;
         _summonEvaluator.Reset();
         _alwaysShowEvaluator.Reset();
+        _presetSwitchEvaluator.Reset();
     }
 
     public void ApplySettings(AppSettings settings)
     {
         _summonEvaluator.UpdateConfig(settings.Trigger);
         _alwaysShowEvaluator.UpdateConfig(settings.AlwaysShowTrigger);
+        _presetSwitchEvaluator.UpdateConfig(settings.PresetSwitchTrigger);
 
         if (settings.Mode == AppMode.Game)
         {
             _summonEvaluator.IsEnabled = false;
             _alwaysShowEvaluator.IsEnabled = false;
+            _presetSwitchEvaluator.IsEnabled = false;
             UninstallAllHooks();
             return;
         }
@@ -60,11 +65,13 @@ public sealed class GlobalTriggerService : IDisposable
             (settings.PersistOnActiveSummon && settings.SummonMode == SummonMode.AlwaysVisible);
 
         bool listenAlwaysShow = settings.EnableAlwaysShowTrigger;
+        bool listenPresetSwitch = settings.EnablePresetSwitchTrigger && settings.GlobalItemSets.Count > 1;
 
         _summonEvaluator.IsEnabled = listenSummon;
         _alwaysShowEvaluator.IsEnabled = listenAlwaysShow;
+        _presetSwitchEvaluator.IsEnabled = listenPresetSwitch;
 
-        if (!listenSummon && !listenAlwaysShow)
+        if (!listenSummon && !listenAlwaysShow && !listenPresetSwitch)
         {
             UninstallAllHooks();
             return;
@@ -72,11 +79,13 @@ public sealed class GlobalTriggerService : IDisposable
 
         bool needKeyboard =
             (listenSummon && settings.Trigger.TriggerType != ActiveTriggerType.MouseMultiClick) ||
-            (listenAlwaysShow && settings.AlwaysShowTrigger.TriggerType != ActiveTriggerType.MouseMultiClick);
+            (listenAlwaysShow && settings.AlwaysShowTrigger.TriggerType != ActiveTriggerType.MouseMultiClick) ||
+            (listenPresetSwitch && settings.PresetSwitchTrigger.TriggerType != ActiveTriggerType.MouseMultiClick);
 
         bool needMouse =
             (listenSummon && settings.Trigger.TriggerType == ActiveTriggerType.MouseMultiClick) ||
-            (listenAlwaysShow && settings.AlwaysShowTrigger.TriggerType == ActiveTriggerType.MouseMultiClick);
+            (listenAlwaysShow && settings.AlwaysShowTrigger.TriggerType == ActiveTriggerType.MouseMultiClick) ||
+            (listenPresetSwitch && settings.PresetSwitchTrigger.TriggerType == ActiveTriggerType.MouseMultiClick);
 
         if (needKeyboard)
             EnsureKeyboardHook();
@@ -141,13 +150,14 @@ public sealed class GlobalTriggerService : IDisposable
         UninstallMouseHook();
         _summonEvaluator.Reset();
         _alwaysShowEvaluator.Reset();
+        _presetSwitchEvaluator.Reset();
     }
 
     private IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
         try
         {
-            if (nCode >= 0 && !_suspendedForCapture && (_summonEvaluator.IsEnabled || _alwaysShowEvaluator.IsEnabled))
+            if (nCode >= 0 && !_suspendedForCapture && (_summonEvaluator.IsEnabled || _alwaysShowEvaluator.IsEnabled || _presetSwitchEvaluator.IsEnabled))
             {
                 int msg = wParam.ToInt32();
                 bool isDown = msg is Win32Interop.WM_KEYDOWN or Win32Interop.WM_SYSKEYDOWN;
@@ -170,16 +180,23 @@ public sealed class GlobalTriggerService : IDisposable
 
                     long nowMs = Environment.TickCount64;
 
+                    bool presetFired = _presetSwitchEvaluator.IsEnabled &&
+                        _presetSwitchEvaluator.ProcessKeyEvent(vk, isDown, ctrlDown, altDown, shiftDown, winDown, nowMs);
+                    if (presetFired)
+                    {
+                        PresetSwitchTriggerActivated?.Invoke();
+                    }
+
                     bool alwaysFired = _alwaysShowEvaluator.IsEnabled &&
                         _alwaysShowEvaluator.ProcessKeyEvent(vk, isDown, ctrlDown, altDown, shiftDown, winDown, nowMs);
-                    if (alwaysFired)
+                    if (alwaysFired && !presetFired)
                     {
                         AlwaysShowTriggerActivated?.Invoke();
                     }
 
                     bool summonFired = _summonEvaluator.IsEnabled &&
                         _summonEvaluator.ProcessKeyEvent(vk, isDown, ctrlDown, altDown, shiftDown, winDown, nowMs);
-                    if (summonFired && !alwaysFired)
+                    if (summonFired && !alwaysFired && !presetFired)
                     {
                         TriggerActivated?.Invoke();
                     }
@@ -198,7 +215,7 @@ public sealed class GlobalTriggerService : IDisposable
     {
         try
         {
-            if (nCode >= 0 && !_suspendedForCapture && (_summonEvaluator.IsEnabled || _alwaysShowEvaluator.IsEnabled))
+            if (nCode >= 0 && !_suspendedForCapture && (_summonEvaluator.IsEnabled || _alwaysShowEvaluator.IsEnabled || _presetSwitchEvaluator.IsEnabled))
             {
                 int msg = wParam.ToInt32();
                 MouseTriggerButton? button = msg switch
@@ -214,16 +231,23 @@ public sealed class GlobalTriggerService : IDisposable
                 {
                     long nowMs = Environment.TickCount64;
 
+                    bool presetFired = _presetSwitchEvaluator.IsEnabled &&
+                        _presetSwitchEvaluator.ProcessMouseDown(button.Value, nowMs);
+                    if (presetFired)
+                    {
+                        PresetSwitchTriggerActivated?.Invoke();
+                    }
+
                     bool alwaysFired = _alwaysShowEvaluator.IsEnabled &&
                         _alwaysShowEvaluator.ProcessMouseDown(button.Value, nowMs);
-                    if (alwaysFired)
+                    if (alwaysFired && !presetFired)
                     {
                         AlwaysShowTriggerActivated?.Invoke();
                     }
 
                     bool summonFired = _summonEvaluator.IsEnabled &&
                         _summonEvaluator.ProcessMouseDown(button.Value, nowMs);
-                    if (summonFired && !alwaysFired)
+                    if (summonFired && !alwaysFired && !presetFired)
                     {
                         TriggerActivated?.Invoke();
                     }

@@ -196,7 +196,15 @@ public partial class SettingsWindow : Window
 
             UpdateSliderLabels();
 
-            // Page 4: Global Items
+            // Page 4: Global Items & Multi-Preset Display Sets
+            EnablePresetSwitchTriggerCheck.IsChecked = _draft.EnablePresetSwitchTrigger;
+            SelectComboByTag(PresetSwitchTypeCombo, _draft.PresetSwitchTrigger.TriggerType.ToString());
+            PresetSwitchDoubleTapSlider.Value = _draft.PresetSwitchTrigger.DoubleTapIntervalMs;
+            SelectComboByTag(PresetSwitchMouseBtnCombo, _draft.PresetSwitchTrigger.MouseButton.ToString());
+            SelectComboByTag(PresetSwitchMouseCountCombo, _draft.PresetSwitchTrigger.MouseClickCount.ToString());
+            PresetSwitchMouseIntervalSlider.Value = _draft.PresetSwitchTrigger.MouseClickIntervalMs;
+            UpdatePresetSwitchTriggerUi();
+            RefreshGlobalPresetsCombo();
             RefreshGlobalItemsGrid();
 
             // Page 5: Frequent Items
@@ -501,6 +509,8 @@ public partial class SettingsWindow : Window
         MouseIntervalLabel.Text = $"连点判定窗口: {(int)Math.Round(MouseIntervalSlider.Value)} ms";
         AlwaysShowDoubleTapVal.Text = $"{(int)Math.Round(AlwaysShowDoubleTapSlider.Value)} ms";
         AlwaysShowMouseIntervalLabel.Text = $"连点判定窗口: {(int)Math.Round(AlwaysShowMouseIntervalSlider.Value)} ms";
+        PresetSwitchDoubleTapVal.Text = $"{(int)Math.Round(PresetSwitchDoubleTapSlider.Value)} ms";
+        PresetSwitchMouseIntervalLabel.Text = $"窗口: {(int)Math.Round(PresetSwitchMouseIntervalSlider.Value)} ms";
     }
 
     private void UpdateTriggerPanelsVisibility()
@@ -585,6 +595,7 @@ public partial class SettingsWindow : Window
         _draft.AutoHideDelayMs = (int)Math.Round(AutoHideDelaySlider.Value);
         _draft.PersistOnActiveSummon = PersistOnActiveSummonCheck.IsChecked == true;
         _draft.EnableAlwaysShowTrigger = EnableAlwaysShowTriggerCheck.IsChecked == true;
+        _draft.EnablePresetSwitchTrigger = EnablePresetSwitchTriggerCheck.IsChecked == true;
         _draft.StartMinimizedToTray = StartMinimizedCheck.IsChecked == true;
         _draft.RunStartupProfilesOnNormalLaunch = RunStartupProfilesOnNormalCheck.IsChecked == true;
         _draft.AutoCheckUpdatesOnStartup = AutoCheckUpdatesCheck.IsChecked == true;
@@ -1185,14 +1196,175 @@ public partial class SettingsWindow : Window
         ApplyDraftLive();
     }
 
-    // ==================== PAGE 4: GLOBAL ITEMS ====================
+    // ==================== PAGE 4: GLOBAL ITEMS (MULTI-PRESET) ====================
+    private void UpdatePresetSwitchTriggerUi()
+    {
+        PresetSwitchTriggerPanel.IsEnabled = _draft.EnablePresetSwitchTrigger;
+        var pType = _draft.PresetSwitchTrigger.TriggerType;
+        PresetSwitchDoubleTapPanel.Visibility = pType == ActiveTriggerType.KeyDoubleTap ? Visibility.Visible : Visibility.Collapsed;
+        PresetSwitchMousePanel.Visibility = pType == ActiveTriggerType.MouseMultiClick ? Visibility.Visible : Visibility.Collapsed;
+        CapturePresetSwitchButton.Visibility = pType == ActiveTriggerType.MouseMultiClick ? Visibility.Collapsed : Visibility.Visible;
+        PresetSwitchSummaryText.Text = _draft.PresetSwitchTrigger.GetDisplayText();
+    }
+
+    private void RefreshGlobalPresetsCombo()
+    {
+        bool prev = _isLoadingUi;
+        _isLoadingUi = true;
+        try
+        {
+            var active = _draft.GetActiveGlobalItemPreset();
+            GlobalPresetCombo.ItemsSource = null;
+            GlobalPresetCombo.ItemsSource = _draft.GlobalItemSets;
+            GlobalPresetCombo.SelectedItem = active;
+            GlobalPresetNameBox.Text = active.Name;
+        }
+        finally
+        {
+            _isLoadingUi = prev;
+        }
+    }
+
+    private void GlobalPresetCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isLoadingUi || GlobalPresetCombo.SelectedItem is not GlobalItemPreset selected) return;
+        _draft.SwitchToGlobalItemPreset(selected.Id);
+
+        bool prev = _isLoadingUi;
+        _isLoadingUi = true;
+        GlobalPresetNameBox.Text = selected.Name;
+        _isLoadingUi = prev;
+
+        RefreshGlobalItemsGrid();
+        ApplyDraftLive();
+    }
+
+    private void GlobalPresetNameBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_isLoadingUi || !IsLoaded) return;
+        var active = _draft.GetActiveGlobalItemPreset();
+        active.Name = string.IsNullOrWhiteSpace(GlobalPresetNameBox.Text) ? "未命名方案" : GlobalPresetNameBox.Text.Trim();
+        GlobalPresetCombo.Items.Refresh();
+        ApplyDraftLive();
+    }
+
+    private void GlobalPresetAdd_Click(object sender, RoutedEventArgs e)
+    {
+        var newSet = new GlobalItemPreset
+        {
+            Name = $"显示方案 {_draft.GlobalItemSets.Count + 1}",
+            Items = []
+        };
+        _draft.GlobalItemSets.Add(newSet);
+        _draft.SwitchToGlobalItemPreset(newSet.Id);
+        RefreshGlobalPresetsCombo();
+        RefreshGlobalItemsGrid();
+        ApplyDraftLive();
+    }
+
+    private void GlobalPresetDuplicate_Click(object sender, RoutedEventArgs e)
+    {
+        var active = _draft.GetActiveGlobalItemPreset();
+        var copy = active.Clone();
+        copy.Id = Guid.NewGuid().ToString("N");
+        copy.Name += " (副本)";
+        _draft.GlobalItemSets.Add(copy);
+        _draft.SwitchToGlobalItemPreset(copy.Id);
+        RefreshGlobalPresetsCombo();
+        RefreshGlobalItemsGrid();
+        ApplyDraftLive();
+    }
+
+    private void GlobalPresetDelete_Click(object sender, RoutedEventArgs e)
+    {
+        if (_draft.GlobalItemSets.Count <= 1)
+        {
+            MessageBox.Show(this, "至少保留一套全局工具栏项目显示方案。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var active = _draft.GetActiveGlobalItemPreset();
+        _draft.GlobalItemSets.Remove(active);
+        _draft.SwitchToGlobalItemPreset(_draft.GlobalItemSets[0].Id);
+        RefreshGlobalPresetsCombo();
+        RefreshGlobalItemsGrid();
+        ApplyDraftLive();
+    }
+
+    private void PresetSwitchTriggerSetting_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingUi || !IsLoaded) return;
+        _draft.EnablePresetSwitchTrigger = EnablePresetSwitchTriggerCheck.IsChecked == true;
+        UpdatePresetSwitchTriggerUi();
+        ApplyDraftLive();
+    }
+
+    private void PresetSwitchType_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isLoadingUi || !IsLoaded) return;
+        if (PresetSwitchTypeCombo.SelectedItem is ComboBoxItem ci &&
+            Enum.TryParse<ActiveTriggerType>(ci.Tag?.ToString(), out var type))
+        {
+            _draft.PresetSwitchTrigger.TriggerType = type;
+            UpdatePresetSwitchTriggerUi();
+            ApplyDraftLive();
+        }
+    }
+
+    private void PresetSwitchDetail_Changed(object sender, EventArgs e)
+    {
+        if (_isLoadingUi || !IsLoaded) return;
+        _draft.PresetSwitchTrigger.DoubleTapIntervalMs = (int)Math.Round(PresetSwitchDoubleTapSlider.Value);
+        _draft.PresetSwitchTrigger.MouseClickIntervalMs = (int)Math.Round(PresetSwitchMouseIntervalSlider.Value);
+
+        if (PresetSwitchMouseBtnCombo.SelectedItem is ComboBoxItem mb &&
+            Enum.TryParse<MouseTriggerButton>(mb.Tag?.ToString(), out var btn))
+        {
+            _draft.PresetSwitchTrigger.MouseButton = btn;
+        }
+        if (PresetSwitchMouseCountCombo.SelectedItem is ComboBoxItem mc &&
+            int.TryParse(mc.Tag?.ToString(), out int cnt))
+        {
+            _draft.PresetSwitchTrigger.MouseClickCount = cnt;
+        }
+
+        UpdateSliderLabels();
+        UpdatePresetSwitchTriggerUi();
+        ApplyDraftLive();
+    }
+
+    private void CapturePresetSwitchHotkey_Click(object sender, RoutedEventArgs e)
+    {
+        _controller.TriggerService.SuspendForCapture(true);
+        try
+        {
+            var dlg = new HotkeyCaptureDialog(_draft.PresetSwitchTrigger.TriggerType) { Owner = this };
+            if (dlg.ShowDialog() == true)
+            {
+                _draft.PresetSwitchTrigger.VirtualKeyCode = dlg.CapturedVirtualKey;
+                _draft.PresetSwitchTrigger.RequireCtrl = dlg.CapturedCtrl;
+                _draft.PresetSwitchTrigger.RequireAlt = dlg.CapturedAlt;
+                _draft.PresetSwitchTrigger.RequireShift = dlg.CapturedShift;
+                _draft.PresetSwitchTrigger.RequireWin = dlg.CapturedWin;
+                UpdatePresetSwitchTriggerUi();
+                ApplyDraftLive();
+            }
+        }
+        finally
+        {
+            _controller.TriggerService.SuspendForCapture(false);
+        }
+    }
+
     private void RefreshGlobalItemsGrid()
     {
+        var active = _draft.GetActiveGlobalItemPreset();
+        _draft.PinnedItems = active.Items;
         for (int i = 0; i < _draft.PinnedItems.Count; i++)
             _draft.PinnedItems[i].Order = i;
 
         GlobalItemsGrid.ItemsSource = null;
         GlobalItemsGrid.ItemsSource = _draft.PinnedItems;
+        GlobalPresetCombo.Items.Refresh();
     }
 
     private void GlobalItemAdd_Click(object sender, RoutedEventArgs e)
