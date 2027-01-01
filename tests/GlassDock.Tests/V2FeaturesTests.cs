@@ -275,12 +275,21 @@ public sealed class V2FeaturesTests
         var svc = new SystemTrayStatusService();
         var snap = svc.CaptureSnapshot(includeTrayApps: true, includeSystemStats: true);
 
-        Assert.Matches(@"^\d{2}:\d{2}$", snap.TimeText);
+        Assert.Matches(@"^\d{1,2}:\d{2}$", snap.TimeText);
         Assert.Matches(@"^\d{4}/\d{1,2}/\d{1,2}$", snap.DateText);
         Assert.InRange(snap.VolumePercent, 0, 100);
         Assert.InRange(snap.RamPercent, 0, 100);
         Assert.False(string.IsNullOrWhiteSpace(snap.ImeLabel));
         Assert.NotNull(snap.ActiveTrayApps);
+
+        // Verify virtual/proxy TUN adapter filtering & Win11 native IME parser
+        Assert.True(SystemTrayStatusService.IsVirtualOrTunnelAdapter((System.Net.NetworkInformation.NetworkInterfaceType)53, "Mihomo", "Meta Tunnel"));
+        Assert.True(SystemTrayStatusService.IsVirtualOrTunnelAdapter(System.Net.NetworkInformation.NetworkInterfaceType.Tunnel, "VPN", "Wintun Userspace Tunnel"));
+        Assert.False(SystemTrayStatusService.IsVirtualOrTunnelAdapter(System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211, "WLAN", "Intel(R) Wi-Fi 6 AX201"));
+
+        Assert.Equal("中", SystemTrayStatusService.ParseNativeImeIndicatorText("任务栏输入指示 中文模式  单击右键以查看更多选项"));
+        Assert.Equal("英", SystemTrayStatusService.ParseNativeImeIndicatorText("任务栏输入指示 英语模式"));
+        Assert.Null(SystemTrayStatusService.ParseNativeImeIndicatorText("时钟 1:36"));
     }
 
     [Fact]

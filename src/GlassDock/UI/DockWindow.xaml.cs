@@ -396,17 +396,16 @@ public partial class DockWindow : Window
 
         if (_trayNetText is not null && _trayNetBtn is not null)
         {
-            _trayNetText.Text = !snapshot.IsNetworkConnected ? "⚠" : (snapshot.IsWifi ? "📶" : "🌐");
+            _trayNetText.Text = !snapshot.IsNetworkConnected ? "\uF384" : (snapshot.IsWifi ? "\uE701" : "\uE839");
             _trayNetBtn.ToolTip = CreateRichToolTip(snapshot.NetworkLabel, "点击弹出网络状态与 Wi-Fi 控制面板", null);
         }
 
         if (_trayVolText is not null && _trayVolBtn is not null)
         {
             _trayVolText.Text = snapshot.IsMuted || snapshot.VolumePercent == 0
-                ? "🔇"
-                : (snapshot.VolumePercent < 45 ? "🔉" : "🔊");
-            string volState = snapshot.IsMuted ? $"已静音 ({snapshot.VolumePercent}%)" : $"主音量 {snapshot.VolumePercent}%";
-            _trayVolBtn.ToolTip = CreateRichToolTip(volState, "左键弹出声音与分应用控制面板 · 滚轮调音量 · 右键静音", null);
+                ? "\uE74F"
+                : (snapshot.VolumePercent < 34 ? "\uE993" : (snapshot.VolumePercent < 67 ? "\uE994" : "\uE995"));
+            _trayVolBtn.ToolTip = CreateRichToolTip(snapshot.VolumeTooltip, "左键弹出声音与分应用控制面板 · 滚轮调音量 · 右键静音", null);
         }
 
         if (_trayBatText is not null && _trayBatBtn is not null)
@@ -414,11 +413,11 @@ public partial class DockWindow : Window
             if (snapshot.HasBattery)
             {
                 _trayBatBtn.Visibility = Visibility.Visible;
-                _trayBatText.Text = snapshot.IsCharging ? $"⚡{snapshot.BatteryPercent}%" : $"🔋{snapshot.BatteryPercent}%";
+                _trayBatText.Text = GetWin11BatteryGlyph(snapshot.BatteryPercent, snapshot.IsCharging);
                 _trayBatBtn.ToolTip = CreateRichToolTip(
-                    $"电量 {snapshot.BatteryPercent}%",
-                    snapshot.IsCharging ? "正在接通电源充电" : "正在使用电池供电",
-                    null);
+                    $"电源 · 电量 {snapshot.BatteryPercent}%",
+                    snapshot.IsCharging ? (snapshot.BatteryPercent >= 100 ? "已充满 · 已接通电源" : "正在接通电源充电") : "正在使用电池供电",
+                    "点击弹出电量与电源模式面板");
             }
             else
             {
@@ -437,12 +436,52 @@ public partial class DockWindow : Window
         }
     }
 
+    private static string GetWin11BatteryGlyph(int percent, bool isCharging)
+    {
+        int level = Math.Clamp((int)Math.Round(percent / 10.0), 0, 10);
+        if (isCharging)
+        {
+            return level switch
+            {
+                0 => "\uE85A",
+                1 => "\uE85B",
+                2 => "\uE85C",
+                3 => "\uE85D",
+                4 => "\uE85E",
+                5 => "\uE85F",
+                6 => "\uE860",
+                7 => "\uE861",
+                8 => "\uE862",
+                9 => "\uE83E",
+                _ => "\uEA93"
+            };
+        }
+
+        return level switch
+        {
+            0 => "\uE850",
+            1 => "\uE851",
+            2 => "\uE852",
+            3 => "\uE853",
+            4 => "\uE854",
+            5 => "\uE855",
+            6 => "\uE856",
+            7 => "\uE857",
+            8 => "\uE858",
+            9 => "\uE859",
+            _ => "\uE83F"
+        };
+    }
+
     private void RebuildMiniTrayAppIcons(IReadOnlyList<ActiveTrayAppInfo> apps)
     {
         if (_trayAppsMiniPanel is null) return;
         _trayAppsMiniPanel.Children.Clear();
 
-        var promoted = apps.Take(3).ToList();
+        // Only inline-promote apps that are genuinely promoted in Windows native tray (matching Win11 behavior!)
+        var promoted = apps.Where(a => a.IsPromoted).Take(4).ToList();
+        if (promoted.Count == 0)
+            promoted = apps.Take(2).ToList();
         foreach (var app in promoted)
         {
             var icon = _iconService.GetIcon(app.ExecutablePath, DockItemKind.Application);
@@ -980,10 +1019,12 @@ public partial class DockWindow : Window
                 break;
         }
 
+        var fluentFont = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
+
         // 5a. Overflow '^' button + optional inline mini icons for active background tray apps
         if (cfg.ShowOverflowAppsButton)
         {
-            var chevronBtn = CreateTrayMiniButton("^", "查看隐藏与运行中的后台托盘应用", textBrush, hoverBg, null);
+            var chevronBtn = CreateTrayMiniButton("\uE70E", "查看隐藏与运行中的后台托盘应用", textBrush, hoverBg, null, fluentFont, 11.5);
             chevronBtn.MouseLeftButtonUp += (_, e) =>
             {
                 e.Handled = true;
@@ -1025,20 +1066,21 @@ public partial class DockWindow : Window
                 CornerRadius = new CornerRadius(7),
                 Background = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255)),
                 Child = _trayImeText,
-                ToolTip = CreateRichToolTip("输入法状态", "自动检测当前前台窗口中/英输入模式", null)
+                ToolTip = CreateRichToolTip("输入法状态", "实时同步 Windows 原生任务栏中/英输入指示", null)
             };
             ConfigureToolTipTiming(imePill);
             TrayWidgetPanel.Children.Add(imePill);
         }
 
-        // 5c. Network indicator (opens compact visual Network & Wi-Fi flyout)
+        // 5c. Network indicator (Win11 native Segoe Fluent Wi-Fi / Ethernet vector glyph)
         if (cfg.ShowNetworkIcon)
         {
             _trayNetText = new TextBlock
             {
-                Text = "📶",
+                Text = "\uE701",
+                FontFamily = fluentFont,
                 Foreground = textBrush,
-                FontSize = 13,
+                FontSize = 14,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -1064,14 +1106,15 @@ public partial class DockWindow : Window
             TrayWidgetPanel.Children.Add(_trayNetBtn);
         }
 
-        // 5d. Volume button (left-click opens compact visual Sound Mixer flyout, wheel adjusts +/-4%, right-click toggles mute)
+        // 5d. Volume button (Win11 native Segoe Fluent speaker vector glyph)
         if (cfg.ShowVolumeControl)
         {
             _trayVolText = new TextBlock
             {
-                Text = "🔊",
+                Text = "\uE995",
+                FontFamily = fluentFont,
                 Foreground = textBrush,
-                FontSize = 13.5,
+                FontSize = 14,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -1107,21 +1150,22 @@ public partial class DockWindow : Window
             TrayWidgetPanel.Children.Add(_trayVolBtn);
         }
 
-        // 5e. Battery indicator (left-click opens compact visual Power & Battery flyout)
+        // 5e. Battery indicator (Win11 native Segoe Fluent 10-level battery vector glyph)
         if (cfg.ShowBatteryStatus)
         {
             _trayBatText = new TextBlock
             {
-                Text = "🔋100%",
+                Text = "\uE83F",
+                FontFamily = fluentFont,
                 Foreground = textBrush,
-                FontSize = 11,
-                FontWeight = FontWeights.SemiBold,
+                FontSize = 14.5,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
             _trayBatBtn = new Border
             {
-                Padding = new Thickness(5, 3, 5, 3),
+                Width = 28,
+                Height = 28,
                 Margin = new Thickness(1),
                 CornerRadius = new CornerRadius(8),
                 Background = Brushes.Transparent,
@@ -1172,12 +1216,13 @@ public partial class DockWindow : Window
             TrayWidgetPanel.Children.Add(_trayStatsPill);
         }
 
-        // 5g. Clock & Date stack (matching Windows 11 right-side tray style)
+        // 5g. Clock & Date stack (matching Windows 11 native culture ShortTime/ShortDate format)
         if (cfg.ShowClockAndDate)
         {
+            var dtFmt = System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat;
             _trayTimeText = new TextBlock
             {
-                Text = DateTime.Now.ToString("HH:mm"),
+                Text = DateTime.Now.ToString(string.IsNullOrWhiteSpace(dtFmt.ShortTimePattern) ? "H:mm" : dtFmt.ShortTimePattern),
                 Foreground = textBrush,
                 FontSize = isVertical ? 11.5 : 12.5,
                 FontWeight = FontWeights.SemiBold,
@@ -1185,7 +1230,7 @@ public partial class DockWindow : Window
             };
             _trayDateText = new TextBlock
             {
-                Text = DateTime.Now.ToString("yyyy/M/d"),
+                Text = DateTime.Now.ToString(string.IsNullOrWhiteSpace(dtFmt.ShortDatePattern) ? "yyyy/M/d" : dtFmt.ShortDatePattern),
                 Foreground = textBrush,
                 Opacity = 0.78,
                 FontSize = isVertical ? 9.5 : 10,
@@ -1223,8 +1268,19 @@ public partial class DockWindow : Window
         }
     }
 
-    private Border CreateTrayMiniButton(string glyph, string tooltip, Brush textBrush, Brush hoverBg, Action? onClick)
+    private Border CreateTrayMiniButton(string glyph, string tooltip, Brush textBrush, Brush hoverBg, Action? onClick, FontFamily? fontFamily = null, double fontSize = 13)
     {
+        var tb = new TextBlock
+        {
+            Text = glyph,
+            Foreground = textBrush,
+            FontSize = fontSize,
+            FontWeight = FontWeights.Normal,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        if (fontFamily is not null) tb.FontFamily = fontFamily;
+
         var btn = new Border
         {
             Width = 26,
@@ -1234,15 +1290,7 @@ public partial class DockWindow : Window
             Margin = new Thickness(1),
             Cursor = Cursors.Hand,
             ToolTip = CreateRichToolTip(tooltip, null, null),
-            Child = new TextBlock
-            {
-                Text = glyph,
-                Foreground = textBrush,
-                FontSize = 13,
-                FontWeight = FontWeights.Bold,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            }
+            Child = tb
         };
         ConfigureToolTipTiming(btn);
         btn.MouseEnter += (_, _) => btn.Background = hoverBg;

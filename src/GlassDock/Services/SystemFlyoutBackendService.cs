@@ -251,11 +251,7 @@ public sealed class SystemFlyoutBackendService
             foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
             {
                 if (ni.OperationalStatus != OperationalStatus.Up) continue;
-                if (ni.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
-                string desc = ni.Description;
-                if (desc.Contains("Virtual", StringComparison.OrdinalIgnoreCase) ||
-                    desc.Contains("Loopback", StringComparison.OrdinalIgnoreCase) ||
-                    desc.Contains("vEthernet", StringComparison.OrdinalIgnoreCase))
+                if (SystemTrayStatusService.IsVirtualOrTunnelAdapter(ni.NetworkInterfaceType, ni.Name, ni.Description))
                     continue;
 
                 var stats = ni.GetIPv4Statistics();
