@@ -54,7 +54,7 @@
                     <RadioButton x:Name="NavItems" Content="📁  全局工具栏项目" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
                     <RadioButton x:Name="NavFrequent" Content="🔥  常用自动读取" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
                     <RadioButton x:Name="NavProfiles" Content="🚀  多方案有序启动" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
-                    <RadioButton x:Name="NavStartup" Content="🔍  开机自启扫描" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
+                    <RadioButton x:Name="NavStartup" Content="🔍  开机自启管理" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
                     <RadioButton x:Name="NavUpdates" Content="🔄  检查更新与关于" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
                 </StackPanel>
 
@@ -1425,7 +1425,7 @@
                 </Grid>
             </Grid>
 
-            <!-- ==================== PAGE 7: NON-SYSTEM STARTUP APPS SCANNER ==================== -->
+            <!-- ==================== PAGE 7: NON-SYSTEM STARTUP APPS MANAGER ==================== -->
             <Grid x:Name="PageStartup" Visibility="Collapsed">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -1435,43 +1435,82 @@
                 </Grid.RowDefinitions>
 
                 <StackPanel Grid.Row="0" Margin="0,0,0,12">
-                    <TextBlock Text="自动读取开机自启动的非系统程序应用" FontSize="21" FontWeight="Bold" Margin="0,0,0,4"/>
+                    <TextBlock Text="开机自启动应用管理（扫描 &amp; 一键禁用/启用）" FontSize="21" FontWeight="Bold" Margin="0,0,0,4"/>
                     <TextBlock x:Name="StartupSummaryText"
-                               Text="自动扫描注册表 Run、用户/公共启动文件夹与登录触发计划任务，并智能过滤 Windows 系统组件。"
+                               Text="自动扫描注册表 Run、启动文件夹与登录触发计划任务，支持一键安全禁用或恢复开机自启（与 Windows 任务管理器同步，随时可撤销）。"
                                Foreground="{StaticResource TextSecondaryBrush}" FontSize="12.5"/>
                 </StackPanel>
 
                 <Grid Grid.Row="1" Margin="0,0,0,10">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="240"/>
+                        <ColumnDefinition Width="210"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="118"/>
                         <ColumnDefinition Width="12"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <TextBox x:Name="StartupSearchBox" Grid.Column="0" ToolTip="按名称、发布者或路径筛选..." TextChanged="StartupSearchBox_TextChanged"/>
-                    <CheckBox x:Name="ShowSystemStartupCheck" Grid.Column="2" Content="同时显示已过滤的 Windows 系统组件" VerticalAlignment="Center"
+                    <ComboBox x:Name="StartupStatusFilterCombo" Grid.Column="2" SelectedIndex="0" SelectionChanged="StartupStatusFilter_Changed">
+                        <ComboBoxItem Content="全部状态" Tag="All"/>
+                        <ComboBoxItem Content="仅已启用" Tag="Enabled"/>
+                        <ComboBoxItem Content="仅已禁用" Tag="Disabled"/>
+                    </ComboBox>
+                    <CheckBox x:Name="ShowSystemStartupCheck" Grid.Column="4" Content="同时显示 Windows 系统组件" VerticalAlignment="Center"
                               Checked="ShowSystemStartupCheck_Changed" Unchecked="ShowSystemStartupCheck_Changed"/>
-                    <Button x:Name="RescanStartupButton" Grid.Column="4" Content="🔄 重新扫描开机自启项" Style="{StaticResource AccentButtonStyle}" Click="RescanStartup_Click"/>
+                    <Button x:Name="RescanStartupButton" Grid.Column="6" Content="🔄 重新扫描" Style="{StaticResource AccentButtonStyle}" Click="RescanStartup_Click"/>
                 </Grid>
 
                 <DataGrid x:Name="StartupGrid" Grid.Row="2" Style="{StaticResource DarkDataGridStyle}">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="程序名称" Binding="{Binding Name}" Width="145"/>
-                        <DataGridTextColumn Header="状态" Binding="{Binding StatusDisplay}" Width="68"/>
-                        <DataGridTextColumn Header="类别" Binding="{Binding CategoryDisplay}" Width="115"/>
-                        <DataGridTextColumn Header="发布者" Binding="{Binding Publisher}" Width="130"/>
+                        <DataGridTextColumn Header="程序名称" Binding="{Binding Name}" Width="135"/>
+                        <DataGridTextColumn Header="状态" Binding="{Binding StatusDisplay}" Width="74"/>
+                        <DataGridTemplateColumn Header="自启控制" Width="96">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Button Content="{Binding ToggleActionLabel}"
+                                            Tag="{Binding}"
+                                            Click="ToggleStartupRow_Click"
+                                            Padding="8,3"
+                                            FontSize="11.5"
+                                            Cursor="Hand"
+                                            ToolTip="与 Windows 任务管理器相同的无损启停机制，随时可一键恢复">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource FlatButtonStyle}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsEnabled}" Value="True">
+                                                        <Setter Property="Background" Value="#3D2028"/>
+                                                        <Setter Property="BorderBrush" Value="#7A3846"/>
+                                                        <Setter Property="Foreground" Value="#FFB4BE"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsEnabled}" Value="False">
+                                                        <Setter Property="Background" Value="#1B3629"/>
+                                                        <Setter Property="BorderBrush" Value="#2F7A52"/>
+                                                        <Setter Property="Foreground" Value="#7CE8A8"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="类别" Binding="{Binding CategoryDisplay}" Width="105"/>
+                        <DataGridTextColumn Header="发布者" Binding="{Binding Publisher}" Width="118"/>
                         <DataGridTextColumn Header="自启来源" Binding="{Binding Source}" Width="145"/>
                         <DataGridTextColumn Header="程序路径" Binding="{Binding ExecutablePath}" Width="*"/>
                     </DataGrid.Columns>
                 </DataGrid>
 
-                <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,10,0,0">
-                    <Button Content="📌 固定到全局工具栏" Style="{StaticResource AccentButtonStyle}" Margin="0,0,8,0" Click="PinStartupToDock_Click"/>
-                    <Button Content="🚀 添加到当前选中方案" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="AddStartupToProfile_Click"/>
-                    <Button Content="▶ 立即启动" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,0" Click="LaunchStartupApp_Click"/>
-                    <Button Content="📂 打开程序所在文件夹" Style="{StaticResource FlatButtonStyle}" Click="OpenStartupFolder_Click"/>
-                </StackPanel>
+                <WrapPanel Grid.Row="3" Orientation="Horizontal" Margin="0,10,0,0">
+                    <Button x:Name="DisableStartupButton" Content="⛔ 禁用选中自启" Style="{StaticResource DangerButtonStyle}" Margin="0,0,8,6" Click="DisableStartupApp_Click"/>
+                    <Button x:Name="EnableStartupButton" Content="✅ 恢复启用自启" Style="{StaticResource AccentButtonStyle}" Margin="0,0,14,6" Click="EnableStartupApp_Click"/>
+                    <Button Content="📌 固定到全局工具栏" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,6" Click="PinStartupToDock_Click"/>
+                    <Button Content="🚀 添加到当前方案" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,6" Click="AddStartupToProfile_Click"/>
+                    <Button Content="▶ 立即启动" Style="{StaticResource FlatButtonStyle}" Margin="0,0,8,6" Click="LaunchStartupApp_Click"/>
+                    <Button Content="📂 打开所在文件夹" Style="{StaticResource FlatButtonStyle}" Margin="0,0,0,6" Click="OpenStartupFolder_Click"/>
+                </WrapPanel>
             </Grid>
 
             <!-- ==================== PAGE 8: GITHUB UPDATES & ABOUT ==================== -->

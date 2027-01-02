@@ -56,17 +56,18 @@ public sealed class StartupScannerService
         var hklmFolderApproved = ReadStartupApprovedMap(Registry.LocalMachine, ApprovedFolderSubKey);
 
         // 1. HKCU Run
-        ScanRegistryRunKey(Registry.CurrentUser, RunSubKey, "当前用户注册表 (HKCU Run)", hkcuRunApproved, results, dedupe);
+        ScanRegistryRunKey(Registry.CurrentUser, RunSubKey, StartupSourceKind.HkcuRun, "当前用户注册表 (HKCU Run)", hkcuRunApproved, results, dedupe);
         // 2. HKLM Run
-        ScanRegistryRunKey(Registry.LocalMachine, RunSubKey, "系统注册表 (HKLM Run)", hklmRunApproved, results, dedupe);
+        ScanRegistryRunKey(Registry.LocalMachine, RunSubKey, StartupSourceKind.HklmRun, "系统注册表 (HKLM Run)", hklmRunApproved, results, dedupe);
         // 3. HKLM WOW6432Node Run
-        ScanRegistryRunKey(Registry.LocalMachine, RunWow64SubKey, "系统 32位注册表 (HKLM Run32)", hklmRun32Approved, results, dedupe);
+        ScanRegistryRunKey(Registry.LocalMachine, RunWow64SubKey, StartupSourceKind.HklmRun32, "系统 32位注册表 (HKLM Run32)", hklmRun32Approved, results, dedupe);
 
         if (ct.IsCancellationRequested) return FilterAndSort(results, includeSystemApps);
 
         // 4. User Startup Folder
         ScanStartupFolder(
             Environment.GetFolderPath(Environment.SpecialFolder.Startup),
+            StartupSourceKind.UserStartupFolder,
             "当前用户启动文件夹",
             hkcuFolderApproved,
             results,
@@ -75,6 +76,7 @@ public sealed class StartupScannerService
         // 5. Common Startup Folder
         ScanStartupFolder(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup),
+            StartupSourceKind.CommonStartupFolder,
             "公共启动文件夹",
             hklmFolderApproved,
             results,
@@ -101,6 +103,7 @@ public sealed class StartupScannerService
     private static void ScanRegistryRunKey(
         RegistryKey root,
         string subKeyPath,
+        StartupSourceKind sourceKind,
         string sourceLabel,
         Dictionary<string, bool> approvedMap,
         List<StartupAppInfo> results,
@@ -128,6 +131,8 @@ public sealed class StartupScannerService
                 results.Add(new StartupAppInfo
                 {
                     Name = valueName,
+                    EntryKey = valueName,
+                    SourceKind = sourceKind,
                     Command = rawCommand,
                     ExecutablePath = exePath,
                     Source = sourceLabel,
@@ -147,6 +152,7 @@ public sealed class StartupScannerService
 
     private static void ScanStartupFolder(
         string folderPath,
+        StartupSourceKind sourceKind,
         string sourceLabel,
         Dictionary<string, bool> approvedMap,
         List<StartupAppInfo> results,
@@ -189,6 +195,8 @@ public sealed class StartupScannerService
                 results.Add(new StartupAppInfo
                 {
                     Name = displayName,
+                    EntryKey = fileName,
+                    SourceKind = sourceKind,
                     Command = command,
                     ExecutablePath = exePath,
                     Source = sourceLabel,
@@ -259,6 +267,8 @@ public sealed class StartupScannerService
             results.Add(new StartupAppInfo
             {
                 Name = taskName,
+                EntryKey = taskName,
+                SourceKind = StartupSourceKind.ScheduledTask,
                 Command = fullCmd,
                 ExecutablePath = exePath,
                 Source = "任务计划程序 (登录触发)",
@@ -308,6 +318,207 @@ public sealed class StartupScannerService
             // Ignore unreadable approved keys.
         }
         return map;
+    }
+
+    /// <summary>
+    /// Builds the official 12-byte Windows Task Manager StartupApproved REG_BINARY payload.
+    /// Enabled:  02 00 00 00 00 00 00 00 00 00 00 00
+    /// Disabled: 03 00 00 00 + 8-byte UTC FILETIME
+    /// </summary>
+    public static byte[] BuildStartupApprovedBytes(bool enable, DateTime? utcNow = null)
+    {
+        var data = new byte[12];
+        if (enable)
+        {
+            data[0] = 0x02;
+            return data;
+        }
+
+        data[0] = 0x03;
+        long ft = (utcNow ?? DateTime.UtcNow).ToFileTimeUtc();
+        byte[] ftBytes = BitConverter.GetBytes(ft);
+        Array.Copy(ftBytes, 0, data, 4, Math.Min(8, ftBytes.Length));
+        return data;
+    }
+
+    /// <summary>
+    /// Resolves the target Windows StartupApproved registry root and subkey for a startup item.
+    /// </summary>
+    public static (RegistryKey? Root, string RootShortName, string SubKeyPath) ResolveApprovedRegistryTarget(StartupSourceKind kind) => kind switch
+    {
+        StartupSourceKind.HkcuRun => (Registry.CurrentUser, "HKCU", ApprovedRunSubKey),
+        StartupSourceKind.HklmRun => (Registry.LocalMachine, "HKLM", ApprovedRunSubKey),
+        StartupSourceKind.HklmRun32 => (Registry.LocalMachine, "HKLM", ApprovedRun32SubKey),
+        StartupSourceKind.UserStartupFolder => (Registry.CurrentUser, "HKCU", ApprovedFolderSubKey),
+        StartupSourceKind.CommonStartupFolder => (Registry.LocalMachine, "HKLM", ApprovedFolderSubKey),
+        _ => (null, string.Empty, string.Empty)
+    };
+
+    /// <summary>
+    /// Non-destructively enables or disables a Windows startup entry using the exact same
+    /// StartupApproved registry mechanism as Windows Task Manager (or schtasks /Change for scheduled tasks).
+    /// Automatically requests UAC elevation only when modifying HKLM / Common Startup / Scheduled Tasks.
+    /// </summary>
+    public (bool Success, string? Error) SetStartupEnabled(StartupAppInfo item, bool enable)
+    {
+        if (item is null)
+            return (false, "未选择开机自启项。");
+
+        string entryKey = string.IsNullOrWhiteSpace(item.EntryKey) ? item.Name : item.EntryKey;
+        if (string.IsNullOrWhiteSpace(entryKey))
+            return (false, "无效的自启项标识。");
+
+        if (entryKey.IndexOfAny(['\r', '\n', '\0']) >= 0)
+            return (false, "自启项名称包含非法控制字符，已拒绝操作。");
+
+        if (item.SourceKind == StartupSourceKind.ScheduledTask)
+        {
+            var taskRes = SetScheduledTaskEnabled(entryKey, enable);
+            if (taskRes.Success)
+            {
+                item.IsEnabled = enable;
+            }
+            return taskRes;
+        }
+
+        var (root, rootShort, subKeyPath) = ResolveApprovedRegistryTarget(item.SourceKind);
+        if (root is null || string.IsNullOrWhiteSpace(subKeyPath))
+            return (false, $"不支持修改此类型的自启项：{item.Source}");
+
+        byte[] payload = BuildStartupApprovedBytes(enable);
+
+        try
+        {
+            using var key = root.CreateSubKey(subKeyPath, writable: true);
+            if (key is null)
+                return (false, "无法打开 Windows StartupApproved 注册表项。");
+
+            key.SetValue(entryKey, payload, RegistryValueKind.Binary);
+            item.IsEnabled = enable;
+            return (true, null);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // System-wide HKLM / CommonStartup requires administrator privilege -> invoke clean UAC reg.exe add
+            return SetApprovedViaElevatedRegExe(rootShort, subKeyPath, entryKey, payload, item, enable);
+        }
+        catch (System.Security.SecurityException)
+        {
+            return SetApprovedViaElevatedRegExe(rootShort, subKeyPath, entryKey, payload, item, enable);
+        }
+        catch (Exception ex)
+        {
+            return (false, ex.Message);
+        }
+    }
+
+    private static (bool Success, string? Error) SetApprovedViaElevatedRegExe(
+        string rootShort,
+        string subKeyPath,
+        string valueName,
+        byte[] payload,
+        StartupAppInfo item,
+        bool enable)
+    {
+        // Reject control characters or quotes that could alter reg.exe argument parsing
+        if (valueName.IndexOfAny(['\r', '\n', '\0']) >= 0)
+            return (false, "自启项名称包含非法控制字符，已拒绝操作。");
+
+        string hexData = Convert.ToHexString(payload);
+        string fullKey = $@"{rootShort}\{subKeyPath}";
+
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "reg.exe"),
+                UseShellExecute = true,
+                Verb = "runas",
+                WindowStyle = ProcessWindowStyle.Hidden,
+                Arguments = $"add \"{fullKey}\" /v \"{valueName.Replace("\"", "\\\"")}\" /t REG_BINARY /d {hexData} /f"
+            };
+
+            using var proc = Process.Start(psi);
+            if (proc is null)
+                return (false, "未能启动管理员权限注册表工具。");
+
+            if (!proc.WaitForExit(15000))
+                return (false, "等待系统权限确认超时。");
+
+            if (proc.ExitCode != 0)
+                return (false, $"修改系统级自启项失败（退出码 {proc.ExitCode}）。");
+
+            item.IsEnabled = enable;
+            return (true, null);
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            return (false, "已取消管理员权限授权，未做任何修改。");
+        }
+        catch (Exception ex)
+        {
+            return (false, ex.Message);
+        }
+    }
+
+    private static (bool Success, string? Error) SetScheduledTaskEnabled(string taskName, bool enable)
+    {
+        if (taskName.IndexOfAny(['\r', '\n', '\0', '"']) >= 0)
+            return (false, "计划任务名称包含非法字符，已拒绝操作。");
+
+        string flag = enable ? "/ENABLE" : "/DISABLE";
+        string schtasksExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "schtasks.exe");
+        string args = $"/Change /TN \"\\{taskName}\" {flag}";
+
+        // Try direct execution first; if access denied, prompt cleanly via UAC
+        try
+        {
+            var directPsi = new ProcessStartInfo
+            {
+                FileName = schtasksExe,
+                Arguments = args,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true,
+                RedirectStandardOutput = true
+            };
+            using var directProc = Process.Start(directPsi);
+            if (directProc is not null && directProc.WaitForExit(8000) && directProc.ExitCode == 0)
+            {
+                return (true, null);
+            }
+        }
+        catch { }
+
+        try
+        {
+            var elevatedPsi = new ProcessStartInfo
+            {
+                FileName = schtasksExe,
+                Arguments = args,
+                UseShellExecute = true,
+                Verb = "runas",
+                WindowStyle = ProcessWindowStyle.Hidden
+            };
+            using var proc = Process.Start(elevatedPsi);
+            if (proc is null)
+                return (false, "未能启动任务计划管理工具。");
+
+            if (!proc.WaitForExit(15000))
+                return (false, "等待系统权限确认超时。");
+
+            return proc.ExitCode == 0
+                ? (true, null)
+                : (false, $"修改计划任务失败（退出码 {proc.ExitCode}）。");
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            return (false, "已取消管理员权限授权，未做任何修改。");
+        }
+        catch (Exception ex)
+        {
+            return (false, ex.Message);
+        }
     }
 
     /// <summary>

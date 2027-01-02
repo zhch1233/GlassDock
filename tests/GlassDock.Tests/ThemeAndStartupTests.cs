@@ -221,4 +221,135 @@ public sealed class ThemeAndStartupTests
         Assert.True(same.Success);
         Assert.False(same.HasUpdate);
     }
+
+    [Fact]
+    public void StartupScanner_BuildStartupApprovedBytes_MatchesWindowsTaskManagerFormat()
+    {
+        byte[] enabledBytes = StartupScannerService.BuildStartupApprovedBytes(enable: true);
+        Assert.Equal(12, enabledBytes.Length);
+        Assert.Equal(0x02, enabledBytes[0]);
+        Assert.All(enabledBytes.Skip(1), b => Assert.Equal(0x00, b));
+        Assert.True(StartupScannerService.IsStartupApprovedEnabled(enabledBytes));
+
+        var fixedUtc = new DateTime(2027, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        byte[] disabledBytes = StartupScannerService.BuildStartupApprovedBytes(enable: false, utcNow: fixedUtc);
+        Assert.Equal(12, disabledBytes.Length);
+        Assert.Equal(0x03, disabledBytes[0]);
+        Assert.Equal(0x00, disabledBytes[1]);
+        Assert.Equal(0x00, disabledBytes[2]);
+        Assert.Equal(0x00, disabledBytes[3]);
+        Assert.Equal(fixedUtc.ToFileTimeUtc(), BitConverter.ToInt64(disabledBytes, 4));
+        Assert.False(StartupScannerService.IsStartupApprovedEnabled(disabledBytes));
+    }
+
+    [Fact]
+    public void StartupScanner_ResolveApprovedRegistryTarget_MapsAllSourceKinds()
+    {
+        var hkcuRun = StartupScannerService.ResolveApprovedRegistryTarget(StartupSourceKind.HkcuRun);
+        Assert.Equal("HKCU", hkcuRun.RootShortName);
+        Assert.EndsWith(@"\StartupApproved\Run", hkcuRun.SubKeyPath);
+
+        var hklmRun = StartupScannerService.ResolveApprovedRegistryTarget(StartupSourceKind.HklmRun);
+        Assert.Equal("HKLM", hklmRun.RootShortName);
+        Assert.EndsWith(@"\StartupApproved\Run", hklmRun.SubKeyPath);
+
+        var hklmRun32 = StartupScannerService.ResolveApprovedRegistryTarget(StartupSourceKind.HklmRun32);
+        Assert.Equal("HKLM", hklmRun32.RootShortName);
+        Assert.EndsWith(@"\StartupApproved\Run32", hklmRun32.SubKeyPath);
+
+        var userFolder = StartupScannerService.ResolveApprovedRegistryTarget(StartupSourceKind.UserStartupFolder);
+        Assert.Equal("HKCU", userFolder.RootShortName);
+        Assert.EndsWith(@"\StartupApproved\StartupFolder", userFolder.SubKeyPath);
+
+        var commonFolder = StartupScannerService.ResolveApprovedRegistryTarget(StartupSourceKind.CommonStartupFolder);
+        Assert.Equal("HKLM", commonFolder.RootShortName);
+        Assert.EndsWith(@"\StartupApproved\StartupFolder", commonFolder.SubKeyPath);
+
+        var task = StartupScannerService.ResolveApprovedRegistryTarget(StartupSourceKind.ScheduledTask);
+        Assert.Null(task.Root);
+        Assert.Equal(string.Empty, task.SubKeyPath);
+    }
+
+    [Fact]
+    public void StartupAppInfo_ComputedPropertiesReflectStateAndElevation()
+    {
+        var userItem = new StartupAppInfo
+        {
+            Name = "SampleApp",
+            EntryKey = "SampleApp",
+            SourceKind = StartupSourceKind.HkcuRun,
+            IsEnabled = true,
+            IsSystemApp = false
+        };
+        Assert.False(userItem.RequiresElevation);
+        Assert.Equal("● 已启用", userItem.StatusDisplay);
+        Assert.Equal("禁用自启", userItem.ToggleActionLabel);
+        Assert.Equal("第三方/用户程序", userItem.CategoryDisplay);
+
+        var sysTask = new StartupAppInfo
+        {
+            Name = "SystemTask",
+            EntryKey = "SystemTask",
+            SourceKind = StartupSourceKind.ScheduledTask,
+            IsEnabled = false,
+            IsSystemApp = true
+        };
+        Assert.True(sysTask.RequiresElevation);
+        Assert.Equal("○ 已禁用", sysTask.StatusDisplay);
+        Assert.Equal("恢复启用", sysTask.ToggleActionLabel);
+        Assert.Equal("系统组件", sysTask.CategoryDisplay);
+    }
+
+    [Fact]
+    public void StartupScanner_SetStartupEnabled_ValidatesInputsAndRoundTripsHkcuApproved()
+    {
+        var svc = new StartupScannerService();
+
+        Assert.False(svc.SetStartupEnabled(null!, false).Success);
+        Assert.False(svc.SetStartupEnabled(new StartupAppInfo { Name = "", EntryKey = "" }, false).Success);
+        Assert.False(svc.SetStartupEnabled(new StartupAppInfo { Name = "Bad\r\nName", EntryKey = "Bad\r\nName" }, false).Success);
+
+        // Safe non-destructive HKCU StartupApproved round-trip using a temporary unique value name
+        string testKeyName = "GlassDock_UnitTest_" + Guid.NewGuid().ToString("N");
+        var tempItem = new StartupAppInfo
+        {
+            Name = testKeyName,
+            EntryKey = testKeyName,
+            SourceKind = StartupSourceKind.HkcuRun,
+            IsEnabled = true
+        };
+
+        try
+        {
+            var disableRes = svc.SetStartupEnabled(tempItem, enable: false);
+            Assert.True(disableRes.Success, disableRes.Error);
+            Assert.False(tempItem.IsEnabled);
+
+            using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                       @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", writable: false))
+            {
+                var raw = key?.GetValue(testKeyName) as byte[];
+                Assert.NotNull(raw);
+                Assert.False(StartupScannerService.IsStartupApprovedEnabled(raw));
+            }
+
+            var enableRes = svc.SetStartupEnabled(tempItem, enable: true);
+            Assert.True(enableRes.Success, enableRes.Error);
+            Assert.True(tempItem.IsEnabled);
+
+            using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                       @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", writable: false))
+            {
+                var raw = key?.GetValue(testKeyName) as byte[];
+                Assert.NotNull(raw);
+                Assert.True(StartupScannerService.IsStartupApprovedEnabled(raw));
+            }
+        }
+        finally
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", writable: true);
+            key?.DeleteValue(testKeyName, throwOnMissingValue: false);
+        }
+    }
 }

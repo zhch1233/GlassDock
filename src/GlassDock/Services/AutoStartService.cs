@@ -10,6 +10,7 @@ namespace GlassDock.Services;
 public sealed class AutoStartService
 {
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string ApprovedRunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     private const string AppValueName = "GlassDock";
 
     public bool IsEnabled()
@@ -18,7 +19,16 @@ public sealed class AutoStartService
         {
             using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: false);
             var val = key?.GetValue(AppValueName) as string;
-            return !string.IsNullOrWhiteSpace(val);
+            if (string.IsNullOrWhiteSpace(val))
+                return false;
+
+            using var approvedKey = Registry.CurrentUser.OpenSubKey(ApprovedRunKeyPath, writable: false);
+            if (approvedKey?.GetValue(AppValueName) is byte[] approvedBytes && approvedBytes.Length > 0)
+            {
+                return StartupScannerService.IsStartupApprovedEnabled(approvedBytes);
+            }
+
+            return true;
         }
         catch
         {
@@ -52,6 +62,14 @@ public sealed class AutoStartService
                     return false;
 
                 key.SetValue(AppValueName, $"\"{exePath}\" --autostart", RegistryValueKind.String);
+
+                // Ensure Windows Task Manager StartupApproved state is also enabled
+                try
+                {
+                    using var approvedKey = Registry.CurrentUser.CreateSubKey(ApprovedRunKeyPath, writable: true);
+                    approvedKey?.SetValue(AppValueName, StartupScannerService.BuildStartupApprovedBytes(true), RegistryValueKind.Binary);
+                }
+                catch { }
             }
             else
             {

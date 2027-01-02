@@ -12,7 +12,7 @@
     <ApplicationIcon>Assets\GlassDock.ico</ApplicationIcon>
     <AssemblyName>GlassDock</AssemblyName>
     <RootNamespace>GlassDock</RootNamespace>
-    <Version>2.4.0</Version>
+    <Version>2.5.0</Version>
     <Product>GlassDock</Product>
     <Description>Windows Native macOS-style Transparent Flat Dock &amp; Workspace Launcher</Description>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>

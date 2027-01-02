@@ -1984,12 +1984,18 @@ public partial class SettingsWindow : Window
         ApplyDraftLive();
     }
 
-    // ==================== PAGE 7: STARTUP APPS SCANNER ====================
+    // ==================== PAGE 7: STARTUP APPS MANAGER ====================
     private async void RescanStartup_Click(object sender, RoutedEventArgs e) => await RefreshStartupGridAsync();
 
     private async void ShowSystemStartupCheck_Changed(object sender, RoutedEventArgs e) => await RefreshStartupGridAsync();
 
     private void StartupSearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyStartupSearchFilter();
+
+    private void StartupStatusFilter_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        ApplyStartupSearchFilter();
+    }
 
     private async Task RefreshStartupGridAsync()
     {
@@ -2007,24 +2013,138 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void ApplyStartupSearchFilter()
+    private void ApplyStartupSearchFilter(StartupAppInfo? preserveSelection = null)
     {
         string q = StartupSearchBox.Text.Trim();
-        var filtered = string.IsNullOrWhiteSpace(q)
-            ? _allScannedStartupApps
-            : _allScannedStartupApps.Where(a =>
+        string statusTag = (StartupStatusFilterCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "All";
+
+        IEnumerable<StartupAppInfo> query = _allScannedStartupApps;
+
+        if (statusTag == "Enabled")
+            query = query.Where(a => a.IsEnabled);
+        else if (statusTag == "Disabled")
+            query = query.Where(a => !a.IsEnabled);
+
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            query = query.Where(a =>
                 a.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                 a.Publisher.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                 a.ExecutablePath.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                a.Source.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+                a.Source.Contains(q, StringComparison.OrdinalIgnoreCase));
+        }
 
+        var filtered = query.ToList();
         StartupGrid.ItemsSource = null;
         StartupGrid.ItemsSource = filtered;
+        if (preserveSelection is not null && filtered.Contains(preserveSelection))
+        {
+            StartupGrid.SelectedItem = preserveSelection;
+        }
 
-        int nonSysCount = filtered.Count(a => !a.IsSystemApp);
+        int enabledTotal = _allScannedStartupApps.Count(a => a.IsEnabled);
+        int disabledTotal = _allScannedStartupApps.Count - enabledTotal;
+        int nonSysCount = _allScannedStartupApps.Count(a => !a.IsSystemApp);
         StartupSummaryText.Text = ShowSystemStartupCheck.IsChecked == true
-            ? $"共读取到 {filtered.Count} 项开机自启程序（其中非系统第三方应用 {nonSysCount} 项）。"
-            : $"共读取到 {nonSysCount} 项开机自启动的非系统程序应用（已自动过滤 Windows 系统内置组件）。";
+            ? $"共读取到 {_allScannedStartupApps.Count} 项开机自启程序（已启用 {enabledTotal} · 已禁用 {disabledTotal}，含第三方 {nonSysCount} 项）· 与 Windows 任务管理器同步，可随时恢复。"
+            : $"共读取到 {nonSysCount} 项非系统开机自启程序（已启用 {enabledTotal} · 已禁用 {disabledTotal}）· 与 Windows 任务管理器同步，禁用后可随时恢复。";
+    }
+
+    private async void ToggleStartupRow_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not StartupAppInfo app) return;
+        await SetStartupAppStateAsync(app, !app.IsEnabled);
+    }
+
+    private async void DisableStartupApp_Click(object sender, RoutedEventArgs e)
+    {
+        if (StartupGrid.SelectedItem is not StartupAppInfo app)
+        {
+            MessageBox.Show(this, "请先在列表中选中要禁用自启的程序。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        if (!app.IsEnabled)
+        {
+            SaveStatusText.Text = $"“{app.Name}”已处于禁用状态";
+            return;
+        }
+
+        await SetStartupAppStateAsync(app, enable: false);
+    }
+
+    private async void EnableStartupApp_Click(object sender, RoutedEventArgs e)
+    {
+        if (StartupGrid.SelectedItem is not StartupAppInfo app)
+        {
+            MessageBox.Show(this, "请先在列表中选中要恢复启用的程序。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        if (app.IsEnabled)
+        {
+            SaveStatusText.Text = $"“{app.Name}”已处于启用状态";
+            return;
+        }
+
+        await SetStartupAppStateAsync(app, enable: true);
+    }
+
+    private async Task SetStartupAppStateAsync(StartupAppInfo app, bool enable)
+    {
+        if (!enable && app.IsSystemApp)
+        {
+            var confirm = MessageBox.Show(
+                this,
+                $"“{app.Name}”被识别为 Windows 系统组件（{app.ClassificationReason}）。\n\n禁用系统组件可能会影响部分系统功能（可随时在本页或任务管理器恢复）。确定要禁用其开机自启吗？",
+                "禁用系统组件确认",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+            if (confirm != MessageBoxResult.Yes)
+                return;
+        }
+
+        DisableStartupButton.IsEnabled = false;
+        EnableStartupButton.IsEnabled = false;
+        RescanStartupButton.IsEnabled = false;
+
+        try
+        {
+            if (app.RequiresElevation)
+            {
+                SaveStatusText.Text = $"正在请求管理员权限修改“{app.Name}”...";
+            }
+
+            var (ok, err) = await Task.Run(() => _controller.StartupScannerService.SetStartupEnabled(app, enable));
+            if (!ok)
+            {
+                SaveStatusText.Text = string.Empty;
+                MessageBox.Show(this, err ?? "修改开机自启状态失败。", "开机自启控制", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            // If user toggled GlassDock itself, synchronize the Page 3 auto-start toggle cleanly
+            if (app.Name.Equals("GlassDock", StringComparison.OrdinalIgnoreCase))
+            {
+                bool prev = _isLoadingUi;
+                _isLoadingUi = true;
+                _draft.AutoStartWithWindows = enable;
+                AutoStartCheck.IsChecked = enable;
+                _isLoadingUi = prev;
+                ApplyDraftLive();
+            }
+
+            ApplyStartupSearchFilter(preserveSelection: app);
+            SaveStatusText.Text = enable
+                ? $"✓ 已恢复启用“{app.Name}”开机自启"
+                : $"✓ 已禁用“{app.Name}”开机自启（可随时恢复）";
+        }
+        finally
+        {
+            DisableStartupButton.IsEnabled = true;
+            EnableStartupButton.IsEnabled = true;
+            RescanStartupButton.IsEnabled = true;
+        }
     }
 
     private void PinStartupToDock_Click(object sender, RoutedEventArgs e)
