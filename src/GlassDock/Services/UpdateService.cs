@@ -1,10 +1,12 @@
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Reflection;
 using System.Text.Json;
+using Microsoft.Win32;
 
 namespace GlassDock.Services;
 
@@ -33,6 +35,7 @@ public sealed class UpdateService
     public const string RepoName = "GlassDock";
     public const string RepoWebUrl = $"https://github.com/{RepoOwner}/{RepoName}";
     public const string LatestReleaseApiUrl = $"https://api.github.com/repos/{RepoOwner}/{RepoName}/releases/latest";
+    public const string LatestReleaseWebUrl = $"{RepoWebUrl}/releases/latest";
 
     private const long MaxDownloadBytes = 100L * 1024 * 1024; // 100 MB safety cap
 
@@ -42,21 +45,103 @@ public sealed class UpdateService
         "api.github.com",
         "objects.githubusercontent.com",
         "release-assets.githubusercontent.com",
+        "github-releases.githubusercontent.com",
         "uploads.github.com"
     ];
 
-    private static readonly HttpClient SharedHttpClient = CreateHttpClient();
-
-    private static HttpClient CreateHttpClient()
+    /// <summary>
+    /// Reads the live Windows WinINet proxy setting from HKCU Internet Settings so proxy toggles
+    /// (e.g. Clash Verge system proxy on/off or port switch after app launch) take effect immediately.
+    /// </summary>
+    public static Uri? TryReadLiveWindowsProxyUri()
     {
-        var handler = new HttpClientHandler
+        try
         {
-            AutomaticDecompression = System.Net.DecompressionMethods.All,
-            UseProxy = true
+            using var key = Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Internet Settings", writable: false);
+            if (key is null) return null;
+
+            object? enabledObj = key.GetValue("ProxyEnable");
+            int enabled = enabledObj is int i ? i : 0;
+            if (enabled != 1) return null;
+
+            string? proxyServer = key.GetValue("ProxyServer") as string;
+            return ParseWindowsProxyUri(proxyServer);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Parses Windows Internet Settings ProxyServer formats such as "127.0.0.1:7897",
+    /// "http://127.0.0.1:7897", or "http=127.0.0.1:7897;https=127.0.0.1:7897".
+    /// </summary>
+    public static Uri? ParseWindowsProxyUri(string? proxyServer)
+    {
+        if (string.IsNullOrWhiteSpace(proxyServer))
+            return null;
+
+        string raw = proxyServer.Trim();
+        if (raw.Contains('='))
+        {
+            string? httpsCandidate = null;
+            string? httpCandidate = null;
+            foreach (string part in raw.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                int eq = part.IndexOf('=');
+                if (eq <= 0 || eq >= part.Length - 1) continue;
+                string key = part[..eq].Trim();
+                string val = part[(eq + 1)..].Trim();
+                if (key.Equals("https", StringComparison.OrdinalIgnoreCase))
+                    httpsCandidate = val;
+                else if (key.Equals("http", StringComparison.OrdinalIgnoreCase))
+                    httpCandidate = val;
+            }
+            raw = httpsCandidate ?? httpCandidate ?? string.Empty;
+        }
+
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+
+        if (!raw.Contains("://", StringComparison.Ordinal))
+            raw = "http://" + raw;
+
+        return Uri.TryCreate(raw, UriKind.Absolute, out var uri) ? uri : null;
+    }
+
+    private static HttpClient CreateHttpClient(bool useSystemProxy, bool allowAutoRedirect = true, TimeSpan? timeout = null)
+    {
+        var handler = new SocketsHttpHandler
+        {
+            AutomaticDecompression = DecompressionMethods.All,
+            AllowAutoRedirect = allowAutoRedirect,
+            ConnectTimeout = TimeSpan.FromSeconds(10),
+            PooledConnectionLifetime = TimeSpan.FromMinutes(2)
         };
-        var client = new HttpClient(handler)
+
+        if (useSystemProxy)
         {
-            Timeout = TimeSpan.FromSeconds(30)
+            Uri? liveProxy = TryReadLiveWindowsProxyUri();
+            if (liveProxy is not null)
+            {
+                handler.UseProxy = true;
+                handler.Proxy = new WebProxy(liveProxy);
+            }
+            else
+            {
+                handler.UseProxy = true;
+            }
+        }
+        else
+        {
+            handler.UseProxy = false;
+        }
+
+        var client = new HttpClient(handler, disposeHandler: true)
+        {
+            Timeout = timeout ?? TimeSpan.FromSeconds(20)
         };
         client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("GlassDock", GetCurrentVersionString()));
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
@@ -94,35 +179,177 @@ public sealed class UpdateService
     public async Task<UpdateCheckResult> CheckForUpdatesAsync(CancellationToken ct = default)
     {
         string current = GetCurrentVersionString();
+        string? apiFailureReason = null;
+
+        // Layer 1: Official GitHub Releases REST API (rich release notes + exact asset metadata)
+        var apiAttempt = await TryFetchLatestViaApiAsync(current, useSystemProxy: true, ct);
+        if (apiAttempt.Result is { Success: true })
+            return apiAttempt.Result;
+        apiFailureReason = apiAttempt.Error;
+
+        // If system proxy is enabled and API failed due to transport error, retry direct once
+        if (apiAttempt.IsTransportError && TryReadLiveWindowsProxyUri() is not null)
+        {
+            var directApiAttempt = await TryFetchLatestViaApiAsync(current, useSystemProxy: false, ct);
+            if (directApiAttempt.Result is { Success: true })
+                return directApiAttempt.Result;
+        }
+
+        // Layer 2: Zero-rate-limit fallback via github.com/.../releases/latest 302 redirect
+        // Prevents failures when shared proxy exit IPs hit GitHub's 60 req/hr unauthenticated API limit (HTTP 403/429).
+        var webFallback = await TryFetchLatestViaWebRedirectAsync(current, useSystemProxy: true, apiFailureReason, ct);
+        if (webFallback is { Success: true })
+            return webFallback;
+
+        if (TryReadLiveWindowsProxyUri() is not null)
+        {
+            var directWebFallback = await TryFetchLatestViaWebRedirectAsync(current, useSystemProxy: false, apiFailureReason, ct);
+            if (directWebFallback is { Success: true })
+                return directWebFallback;
+        }
+
+        return new UpdateCheckResult(
+            Success: false,
+            HasUpdate: false,
+            CurrentVersion: NormalizeVersionLabel(current),
+            LatestVersion: NormalizeVersionLabel(current),
+            ReleaseTitle: string.Empty,
+            ReleaseNotes: string.Empty,
+            ReleasePageUrl: $"{RepoWebUrl}/releases",
+            PublishedAt: null,
+            DownloadAsset: null,
+            ErrorMessage: string.IsNullOrWhiteSpace(apiFailureReason)
+                ? "无法连接到 GitHub，请检查网络或代理设置。"
+                : apiFailureReason);
+    }
+
+    private static async Task<(UpdateCheckResult? Result, string? Error, bool IsTransportError)> TryFetchLatestViaApiAsync(
+        string current,
+        bool useSystemProxy,
+        CancellationToken ct)
+    {
         try
         {
-            using var resp = await SharedHttpClient.GetAsync(LatestReleaseApiUrl, ct);
+            using var client = CreateHttpClient(useSystemProxy, allowAutoRedirect: true, timeout: TimeSpan.FromSeconds(15));
+            using var resp = await client.GetAsync(LatestReleaseApiUrl, ct);
             if (!resp.IsSuccessStatusCode)
             {
-                return new UpdateCheckResult(
-                    Success: false,
-                    HasUpdate: false,
-                    CurrentVersion: current,
-                    LatestVersion: current,
-                    ReleaseTitle: string.Empty,
-                    ReleaseNotes: string.Empty,
-                    ReleasePageUrl: $"{RepoWebUrl}/releases",
-                    PublishedAt: null,
-                    DownloadAsset: null,
-                    ErrorMessage: $"GitHub API 返回 HTTP {(int)resp.StatusCode} ({resp.ReasonPhrase})");
+                string detail = (int)resp.StatusCode is 403 or 429
+                    ? $"GitHub API 触发频率限制 (HTTP {(int)resp.StatusCode})"
+                    : $"GitHub API 返回 HTTP {(int)resp.StatusCode} ({resp.ReasonPhrase})";
+                return (null, detail, false);
             }
 
             string json = await resp.Content.ReadAsStringAsync(ct);
-            return ParseGitHubReleaseJson(json, current);
+            return (ParseGitHubReleaseJson(json, current), null, false);
         }
-        catch (TaskCanceledException)
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
         {
-            return new UpdateCheckResult(false, false, current, current, "", "", $"{RepoWebUrl}/releases", null, null, "检查更新超时，请检查网络或代理连接。");
+            return (null, "连接 GitHub 超时，请检查网络或代理连接。", true);
         }
         catch (Exception ex)
         {
-            return new UpdateCheckResult(false, false, current, current, "", "", $"{RepoWebUrl}/releases", null, null, $"检查更新失败：{ex.Message}");
+            string rootMsg = ex.InnerException?.Message ?? ex.Message;
+            return (null, $"连接 GitHub 失败：{rootMsg}", true);
         }
+    }
+
+    private static async Task<UpdateCheckResult?> TryFetchLatestViaWebRedirectAsync(
+        string current,
+        bool useSystemProxy,
+        string? apiFailureReason,
+        CancellationToken ct)
+    {
+        try
+        {
+            using var noRedirectClient = CreateHttpClient(useSystemProxy, allowAutoRedirect: false, timeout: TimeSpan.FromSeconds(15));
+            using var resp = await noRedirectClient.GetAsync(LatestReleaseWebUrl, ct);
+
+            string? location = resp.Headers.Location?.ToString();
+            if (string.IsNullOrWhiteSpace(location))
+                return null;
+
+            if (!location.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                location = new Uri(new Uri(RepoWebUrl), location).ToString();
+
+            if (!TryExtractTagFromReleaseRedirectUrl(location, out string tag))
+                return null;
+
+            string releasePageUrl = IsTrustedGitHubUrl(location) ? location : $"{RepoWebUrl}/releases/tag/{tag}";
+            string normalizedTag = NormalizeVersionLabel(tag);
+            string assetName = $"GlassDock-{normalizedTag}-win-x64.zip";
+            string assetUrl = $"{RepoWebUrl}/releases/download/{tag}/{assetName}";
+
+            ReleaseAssetInfo? asset = null;
+            long? contentLen = await TryProbeReleaseAssetSizeAsync(assetUrl, useSystemProxy, ct);
+            if (contentLen.HasValue && contentLen.Value > 0 && contentLen.Value <= MaxDownloadBytes)
+            {
+                asset = new ReleaseAssetInfo(assetName, assetUrl, contentLen.Value);
+            }
+
+            string fallbackNote = string.IsNullOrWhiteSpace(apiFailureReason)
+                ? "已通过 GitHub Release 直连通道检测到最新版本，完整更新日志请点击下方「浏览器查看发布页」。"
+                : $"已通过 GitHub Release 无限流备用通道检测到最新版本（主 API 状态：{apiFailureReason}）。完整更新日志请点击下方「浏览器查看发布页」。";
+
+            return new UpdateCheckResult(
+                Success: true,
+                HasUpdate: IsNewerVersion(current, tag),
+                CurrentVersion: NormalizeVersionLabel(current),
+                LatestVersion: normalizedTag,
+                ReleaseTitle: $"GlassDock {normalizedTag}",
+                ReleaseNotes: fallbackNote,
+                ReleasePageUrl: releasePageUrl,
+                PublishedAt: null,
+                DownloadAsset: asset);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static async Task<long?> TryProbeReleaseAssetSizeAsync(string assetUrl, bool useSystemProxy, CancellationToken ct)
+    {
+        if (!IsTrustedGitHubUrl(assetUrl)) return null;
+        try
+        {
+            using var client = CreateHttpClient(useSystemProxy, allowAutoRedirect: true, timeout: TimeSpan.FromSeconds(12));
+            using var req = new HttpRequestMessage(HttpMethod.Head, assetUrl);
+            using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            if (resp.RequestMessage?.RequestUri is { } finalUri && !IsTrustedGitHubUrl(finalUri.ToString()))
+                return null;
+            return resp.Content.Headers.ContentLength ?? 1;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Extracts the release tag from a GitHub /releases/latest redirect URL
+    /// (e.g. "https://github.com/zhch1233/GlassDock/releases/tag/v2.5.0" -> "v2.5.0").
+    /// </summary>
+    public static bool TryExtractTagFromReleaseRedirectUrl(string? locationUrl, out string tag)
+    {
+        tag = string.Empty;
+        if (string.IsNullOrWhiteSpace(locationUrl) || !IsTrustedGitHubUrl(locationUrl))
+            return false;
+
+        if (!Uri.TryCreate(locationUrl.Trim(), UriKind.Absolute, out var uri))
+            return false;
+
+        const string marker = "/releases/tag/";
+        int idx = uri.AbsolutePath.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0) return false;
+
+        string candidate = Uri.UnescapeDataString(uri.AbsolutePath[(idx + marker.Length)..]).Trim('/');
+        if (string.IsNullOrWhiteSpace(candidate) || candidate.Contains('/'))
+            return false;
+
+        tag = candidate;
+        return true;
     }
 
     /// <summary>
@@ -302,34 +529,54 @@ public sealed class UpdateService
         try
         {
             string downloadPath = Path.Combine(stageDir, safeFileName);
-            using (var resp = await SharedHttpClient.GetAsync(asset.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct))
+            HttpResponseMessage? resp = null;
+            HttpClient? client = CreateHttpClient(useSystemProxy: true, allowAutoRedirect: true, timeout: TimeSpan.FromMinutes(3));
+            try
             {
-                resp.EnsureSuccessStatusCode();
-                if (resp.RequestMessage?.RequestUri is { } finalUri && !IsTrustedGitHubUrl(finalUri.ToString()))
+                try
                 {
-                    return (false, null, "更新重定向至非受信任域名，已中止下载。");
+                    resp = await client.GetAsync(asset.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
+                }
+                catch (Exception) when (!ct.IsCancellationRequested && TryReadLiveWindowsProxyUri() is not null)
+                {
+                    client.Dispose();
+                    client = CreateHttpClient(useSystemProxy: false, allowAutoRedirect: true, timeout: TimeSpan.FromMinutes(3));
+                    resp = await client.GetAsync(asset.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
                 }
 
-                long totalBytes = resp.Content.Headers.ContentLength ?? asset.SizeBytes;
-                if (totalBytes > MaxDownloadBytes)
-                    return (false, null, "更新包体积超过安全上限，已中止下载。");
-
-                await using var netStream = await resp.Content.ReadAsStreamAsync(ct);
-                await using var fs = new FileStream(downloadPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
-
-                var buffer = new byte[81920];
-                long downloaded = 0;
-                int read;
-                while ((read = await netStream.ReadAsync(buffer, ct)) > 0)
+                using (resp)
                 {
-                    downloaded += read;
-                    if (downloaded > MaxDownloadBytes)
-                        throw new InvalidOperationException("更新包超出最大允许大小。");
+                    resp.EnsureSuccessStatusCode();
+                    if (resp.RequestMessage?.RequestUri is { } finalUri && !IsTrustedGitHubUrl(finalUri.ToString()))
+                    {
+                        return (false, null, "更新重定向至非受信任域名，已中止下载。");
+                    }
 
-                    await fs.WriteAsync(buffer.AsMemory(0, read), ct);
-                    if (totalBytes > 0)
-                        progress?.Report(Math.Clamp((double)downloaded / totalBytes, 0.0, 1.0));
+                    long totalBytes = resp.Content.Headers.ContentLength ?? asset.SizeBytes;
+                    if (totalBytes > MaxDownloadBytes)
+                        return (false, null, "更新包体积超过安全上限，已中止下载。");
+
+                    await using var netStream = await resp.Content.ReadAsStreamAsync(ct);
+                    await using var fs = new FileStream(downloadPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+
+                    var buffer = new byte[81920];
+                    long downloaded = 0;
+                    int read;
+                    while ((read = await netStream.ReadAsync(buffer, ct)) > 0)
+                    {
+                        downloaded += read;
+                        if (downloaded > MaxDownloadBytes)
+                            throw new InvalidOperationException("更新包超出最大允许大小。");
+
+                        await fs.WriteAsync(buffer.AsMemory(0, read), ct);
+                        if (totalBytes > 0)
+                            progress?.Report(Math.Clamp((double)downloaded / totalBytes, 0.0, 1.0));
+                    }
                 }
+            }
+            finally
+            {
+                client.Dispose();
             }
 
             progress?.Report(1.0);

@@ -352,4 +352,30 @@ public sealed class ThemeAndStartupTests
             key?.DeleteValue(testKeyName, throwOnMissingValue: false);
         }
     }
+
+    [Theory]
+    [InlineData("127.0.0.1:10809", "http://127.0.0.1:10809/")]
+    [InlineData("http://127.0.0.1:7890", "http://127.0.0.1:7890/")]
+    [InlineData("http=127.0.0.1:8080;https=127.0.0.1:8443", "http://127.0.0.1:8443/")]
+    [InlineData("http=127.0.0.1:8080", "http://127.0.0.1:8080/")]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void UpdateService_ParseWindowsProxyUri_HandlesRegistryFormats(string? raw, string? expected)
+    {
+        var uri = UpdateService.ParseWindowsProxyUri(raw);
+        Assert.Equal(expected, uri?.ToString());
+    }
+
+    [Theory]
+    [InlineData("https://github.com/zhch1233/GlassDock/releases/tag/v2.5.0", true, "v2.5.0")]
+    [InlineData("https://github.com/zhch1233/GlassDock/releases/tag/v2.5.1/", true, "v2.5.1")]
+    [InlineData("https://evil.example.com/zhch1233/GlassDock/releases/tag/v9.9.9", false, "")]
+    [InlineData("https://github.com/zhch1233/GlassDock/releases", false, "")]
+    [InlineData(null, false, "")]
+    public void UpdateService_TryExtractTagFromReleaseRedirectUrl_ValidatesHostAndTag(string? url, bool expectedOk, string expectedTag)
+    {
+        bool ok = UpdateService.TryExtractTagFromReleaseRedirectUrl(url, out string tag);
+        Assert.Equal(expectedOk, ok);
+        Assert.Equal(expectedTag, tag);
+    }
 }

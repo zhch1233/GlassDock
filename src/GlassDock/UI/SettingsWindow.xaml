@@ -1596,7 +1596,7 @@
                                 <StackPanel>
                                     <TextBlock x:Name="UpdateStatusTitle" Text="点击上方【立即检查更新】获取 GitHub 最新版本" FontSize="15" FontWeight="SemiBold"/>
                                     <TextBlock x:Name="UpdateStatusSubText" Text="更新来源：https://github.com/zhch1233/GlassDock/releases/latest"
-                                               Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,3,0,0"/>
+                                               Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" Margin="0,3,0,0" TextWrapping="Wrap"/>
                                 </StackPanel>
                                 <Border x:Name="LatestVersionBadge"
                                         Grid.Column="1"
